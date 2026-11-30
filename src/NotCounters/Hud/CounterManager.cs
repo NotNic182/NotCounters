@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NotCounters.Api;
 using NotCounters.Contracts;
 using NotCounters.Core.Config;
 using NotCounters.Core.Counters;
@@ -24,10 +25,12 @@ namespace NotCounters.Hud
         private readonly IStatsSource? _stats;
         private readonly HudStyleFactory _styles;
         private readonly IEditableElementRegistry _registry;
+        private readonly DiContainer _container;
         private readonly StatsSnapshot _emptyStats = new StatsSnapshot();
         private readonly List<CounterSlot> _slots = new List<CounterSlot>();
 
-        private bool _renderRequested;
+        // a custom counter can ask for a render from any thread
+        private volatile bool _renderRequested;
         private float _nextPeriodicRender;
         private bool _initialized;
 
@@ -37,6 +40,7 @@ namespace NotCounters.Hud
             IHudAnchorProvider anchors,
             HudStyleFactory styles,
             IEditableElementRegistry registry,
+            DiContainer container,
             [InjectOptional] IStatsSource? stats)
         {
             _log = log;
@@ -44,6 +48,7 @@ namespace NotCounters.Hud
             _anchors = anchors;
             _styles = styles;
             _registry = registry;
+            _container = container;
             _stats = stats;
         }
 
@@ -87,6 +92,8 @@ namespace NotCounters.Hud
 
         private void TickRender()
         {
+            TickCustomCounters();
+
             var now = Time.unscaledTime;
             if (_renderRequested || now >= _nextPeriodicRender)
             {
@@ -113,6 +120,30 @@ namespace NotCounters.Hud
             }
         }
 
+        private void TickCustomCounters()
+        {
+            foreach (var slot in _slots)
+            {
+                if (slot.Faulted || !(slot.Presenter is CustomCounter counter))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    counter.Tick();
+                }
+                catch (Exception ex)
+                {
+                    Safe.Report("hud:counter-tick:" + slot.Settings.Type, ex);
+                    if (++slot.TickFailures >= FaultThreshold)
+                    {
+                        Fault(slot, $"failed {FaultThreshold} times in Tick");
+                    }
+                }
+            }
+        }
+
         public void Dispose()
         {
             if (_stats != null)
@@ -128,6 +159,8 @@ namespace NotCounters.Hud
         }
 
         private void HandleStatsUpdated() => _renderRequested = true;
+
+        private void RequestRender() => _renderRequested = true;
 
         private void HandleLayoutChanged()
         {
@@ -193,17 +226,51 @@ namespace NotCounters.Hud
 
         private void CreateSlot(CounterSettings settings)
         {
+            var descriptor = CounterCatalog.GetDescriptor(settings.Type);
             var presenter = CounterCatalog.Get(settings.Type);
-            var descriptor = presenter?.Descriptor ?? CounterCatalog.GetDescriptor(settings.Type);
-            if (presenter == null || descriptor == null)
+            var custom = CounterCatalog.GetCustom(settings.Type);
+            if (descriptor == null || (presenter == null && custom == null))
             {
                 Safe.WarnOnce("hud:unknown-counter:" + settings.Type, $"[NotCounters] Unknown counter type '{settings.Type}' skipped.");
                 return;
             }
 
             var view = CounterView.Create(_anchors, settings, descriptor, _styles, _layouts.IsEditSession);
-            _slots.Add(new CounterSlot(settings, presenter, view));
+            var slot = new CounterSlot(settings, presenter, view);
+            _slots.Add(slot);
             _registry.Register(view);
+            if (custom != null)
+            {
+                StartCustom(slot, custom);
+            }
+        }
+
+        private void StartCustom(CounterSlot slot, CustomCounterType type)
+        {
+            CustomCounter? counter = null;
+            try
+            {
+                counter = (CustomCounter)_container.Instantiate(type.CounterType);
+                counter.Attach(type.Descriptor, slot.Settings, _layouts.IsEditSession, RequestRender);
+                counter.Initialize();
+                slot.Presenter = counter;
+            }
+            catch (Exception ex)
+            {
+                Safe.Report("hud:counter-start:" + slot.Settings.Type, ex);
+                if (counter != null)
+                {
+                    StopCustom(counter, slot.Settings.Type);
+                }
+
+                Fault(slot, $"from {type.Source} could not start");
+            }
+        }
+
+        private static void StopCustom(CustomCounter counter, string type)
+        {
+            counter.Detach();
+            Safe.Invoke("hud:counter-dispose:" + type, counter.Dispose);
         }
 
         private void UpdateSlot(CounterSlot slot, CounterSettings settings)
@@ -211,10 +278,12 @@ namespace NotCounters.Hud
             slot.Settings = settings;
             Safe.Invoke("hud:counter-style:" + settings.Type, () => slot.View.ApplySettings(settings, slot.View.Descriptor));
 
-            if (_layouts.IsEditSession && slot.Faulted)
+            // no presenter is a custom counter that never started; that one stays off
+            if (_layouts.IsEditSession && slot.Faulted && slot.Presenter != null)
             {
                 slot.Faulted = false;
                 slot.ConsecutiveFailures = 0;
+                slot.TickFailures = 0;
                 Safe.Invoke("hud:counter-unfault:" + settings.Type, slot.View.ClearFault);
             }
         }
@@ -224,6 +293,11 @@ namespace NotCounters.Hud
             var slot = _slots[index];
             _slots.RemoveAt(index);
             _registry.Unregister(slot.View);
+            if (slot.Presenter is CustomCounter counter)
+            {
+                StopCustom(counter, slot.Settings.Type);
+            }
+
             if (slot.View != null)
             {
                 Object.Destroy(slot.View.gameObject);
@@ -233,21 +307,20 @@ namespace NotCounters.Hud
         private void RenderAll()
         {
             var stats = Stats;
-            var showErrors = _layouts.Global.ShowErrorsInCounters;
             foreach (var slot in _slots)
             {
-                if (!slot.Faulted)
+                if (!slot.Faulted && slot.Presenter != null)
                 {
-                    Render(slot, stats, showErrors);
+                    Render(slot, slot.Presenter, stats);
                 }
             }
         }
 
-        private void Render(CounterSlot slot, StatsSnapshot stats, bool showErrors)
+        private void Render(CounterSlot slot, ICounterPresenter presenter, StatsSnapshot stats)
         {
             try
             {
-                var render = slot.Presenter.Render(stats, slot.Settings);
+                var render = presenter.Render(stats, slot.Settings);
                 var composed = CounterTextComposer.Compose(render, slot.Settings, slot.View.Descriptor);
                 slot.View.ShowContent(composed);
                 slot.ConsecutiveFailures = 0;
@@ -260,15 +333,21 @@ namespace NotCounters.Hud
                     return;
                 }
 
-                slot.Faulted = true;
-                _log.Warn($"Counter '{slot.Settings.Type}' ({slot.Settings.Id}) failed {FaultThreshold} times in a row and is disabled for this level.");
-                Safe.Invoke("hud:counter-fault:" + slot.Settings.Type, () => slot.View.ShowFault(showErrors));
+                Fault(slot, $"failed {FaultThreshold} times in a row");
             }
+        }
+
+        private void Fault(CounterSlot slot, string what)
+        {
+            slot.Faulted = true;
+            _log.Warn($"Counter '{slot.Settings.Type}' ({slot.Settings.Id}) {what} and is disabled for this level.");
+            var showErrors = _layouts.Global.ShowErrorsInCounters;
+            Safe.Invoke("hud:counter-fault:" + slot.Settings.Type, () => slot.View.ShowFault(showErrors));
         }
 
         private sealed class CounterSlot
         {
-            public CounterSlot(CounterSettings settings, ICounterPresenter presenter, CounterView view)
+            public CounterSlot(CounterSettings settings, ICounterPresenter? presenter, CounterView view)
             {
                 Settings = settings;
                 Presenter = presenter;
@@ -280,11 +359,14 @@ namespace NotCounters.Hud
 
             public CounterSettings Settings { get; set; }
 
-            public ICounterPresenter Presenter { get; }
+            // the shared one for a built-in counter, its own CustomCounter for one from another mod
+            public ICounterPresenter? Presenter { get; set; }
 
             public CounterView View { get; }
 
             public int ConsecutiveFailures { get; set; }
+
+            public int TickFailures { get; set; }
 
             public bool Faulted { get; set; }
         }

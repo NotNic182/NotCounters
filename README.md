@@ -30,6 +30,12 @@ Settings are saved in `UserData/NotCounters/`.
 - The right panel has environments, profiles and options
 - **Save & Exit** when you're done (or Esc on desktop)
 
+## Custom counters
+
+Other mods can add their own counters. They show up in the **Add** list with the name of the mod they come from.
+
+Making a mod? See [docs/CustomCounters.md](docs/CustomCounters.md).
+
 ## Building
 
 Needs the .NET SDK and a Beat Saber 1.44.1 install with the mods above.

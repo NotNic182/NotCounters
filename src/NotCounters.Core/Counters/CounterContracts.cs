@@ -101,6 +101,43 @@ namespace NotCounters.Core.Counters
         public double Step { get; set; } = 1;
 
         public IReadOnlyList<KeyValuePair<string, string>> Choices { get; set; } = new KeyValuePair<string, string>[0];
+
+        public static CounterOptionDescriptor Bool(string key, string displayName, bool defaultValue, string? help = null) =>
+            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Bool, new JValue(defaultValue)) { HelpText = help };
+
+        public static CounterOptionDescriptor Int(string key, string displayName, int defaultValue, int min, int max, int step = 1, string? help = null) =>
+            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Int, new JValue((long)defaultValue))
+            {
+                HelpText = help,
+                Min = min,
+                Max = max,
+                Step = step,
+            };
+
+        public static CounterOptionDescriptor Float(string key, string displayName, double defaultValue, double min, double max, double step, string? help = null) =>
+            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Float, new JValue(defaultValue))
+            {
+                HelpText = help,
+                Min = min,
+                Max = max,
+                Step = step,
+            };
+
+        public static CounterOptionDescriptor Text(string key, string displayName, string defaultValue, string? help = null) =>
+            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Text, new JValue(defaultValue ?? string.Empty)) { HelpText = help };
+
+        // choices are (stored key, text shown in the editor)
+        public static CounterOptionDescriptor Choice(string key, string displayName, string defaultValue, string? help, params KeyValuePair<string, string>[] choices) =>
+            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Choice, new JValue(defaultValue))
+            {
+                HelpText = help,
+                Choices = choices,
+            };
+
+        public static CounterOptionDescriptor Color(string key, string displayName, ColorValue defaultValue, string? help = null) =>
+            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Color, new JValue(defaultValue.ToHex())) { HelpText = help };
+
+        public static KeyValuePair<string, string> Item(string key, string label) => new KeyValuePair<string, string>(key, label);
     }
 
     public sealed class CounterTypeDescriptor
@@ -128,6 +165,9 @@ namespace NotCounters.Core.Counters
         public bool UsesDecimals { get; set; }
 
         public int DefaultDecimals { get; set; } = 2;
+
+        // fetch BeatLeader and ScoreSaber map data while one of these is on the HUD
+        public bool UsesLeaderboardData { get; set; }
 
         public IReadOnlyList<CounterOptionDescriptor> Options { get; set; } = new CounterOptionDescriptor[0];
     }

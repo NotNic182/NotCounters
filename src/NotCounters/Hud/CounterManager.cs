@@ -278,14 +278,23 @@ namespace NotCounters.Hud
             slot.Settings = settings;
             Safe.Invoke("hud:counter-style:" + settings.Type, () => slot.View.ApplySettings(settings, slot.View.Descriptor));
 
-            // no presenter is a custom counter that never started; that one stays off
-            if (_layouts.IsEditSession && slot.Faulted && slot.Presenter != null)
+            if (!_layouts.IsEditSession || !slot.Faulted)
             {
-                slot.Faulted = false;
-                slot.ConsecutiveFailures = 0;
-                slot.TickFailures = 0;
-                Safe.Invoke("hud:counter-unfault:" + settings.Type, slot.View.ClearFault);
+                return;
             }
+
+            // no presenter is a custom counter that never started; that one stays off
+            if (slot.Presenter == null)
+            {
+                var showErrors = _layouts.Global.ShowErrorsInCounters;
+                Safe.Invoke("hud:counter-fault:" + settings.Type, () => slot.View.ShowFault(showErrors));
+                return;
+            }
+
+            slot.Faulted = false;
+            slot.ConsecutiveFailures = 0;
+            slot.TickFailures = 0;
+            Safe.Invoke("hud:counter-unfault:" + settings.Type, slot.View.ClearFault);
         }
 
         private void RemoveSlot(int index)

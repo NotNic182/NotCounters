@@ -322,9 +322,7 @@ namespace NotCounters.UI
 
             if (d == null)
             {
-                fields.Add(new NoteField(
-                    "This counter type is not supported by this version of NotCounters. It stays in your config but is not shown on the HUD.",
-                    12f));
+                fields.Add(new NoteField(Core.Editing.UnknownCounterText.Note(s.Type), 12f));
                 return fields;
             }
 

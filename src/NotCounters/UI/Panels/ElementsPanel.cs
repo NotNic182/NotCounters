@@ -656,7 +656,7 @@ namespace NotCounters.UI.Panels
                 return RowText(id, CounterRowColor, "counter");
             }
 
-            var state = CounterCatalog.GetDescriptor(counter.Type) == null ? "counter, unsupported" : counter.Enabled ? "counter" : "counter, hidden";
+            var state = CounterCatalog.GetDescriptor(counter.Type) == null ? UnknownCounterText.RowState(counter.Type) : counter.Enabled ? "counter" : "counter, hidden";
             return RowText(LayoutEditing.DisplayName(counter), CounterRowColor, state);
         }
 
@@ -788,15 +788,16 @@ namespace NotCounters.UI.Panels
                 _addCells.Add(new CustomListTableData.CustomCellInfo(descriptor.DisplayName, RemovedVanillaSubtext));
             }
 
-            var ordered = CounterCatalog.All
-                .Select((presenter, order) => (Descriptor: presenter.Descriptor, Order: order))
+            var ordered = CounterCatalog.Descriptors
+                .Select((type, order) => (Descriptor: type, Order: order))
                 .Where(entry => entry.Descriptor != null)
                 .OrderBy(entry => (int)entry.Descriptor.Category)
                 .ThenBy(entry => entry.Order);
             foreach (var entry in ordered)
             {
                 var descriptor = entry.Descriptor;
-                var subtext = "Counter - " + CategoryName(descriptor.Category);
+                var source = CounterCatalog.GetCustom(descriptor.TypeId)?.Source;
+                var subtext = "Counter - " + CategoryName(descriptor.Category) + (source == null ? string.Empty : " - from " + source);
                 _addRows.Add(new AddChoice(EditableElementKind.Counter, descriptor.TypeId, descriptor.DisplayName, descriptor.Description));
                 _addCells.Add(new CustomListTableData.CustomCellInfo(descriptor.DisplayName, subtext));
             }

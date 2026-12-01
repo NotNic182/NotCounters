@@ -27,7 +27,7 @@ namespace NotCounters.Core.Counters
 
                     return false;
                 default:
-                    return false;
+                    return CounterCatalog.GetDescriptor(counter.Type)?.UsesLeaderboardData == true;
             }
         }
 

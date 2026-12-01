@@ -294,7 +294,7 @@ namespace NotCounters.Core.Config
 
             EnsureStyleAndOptions(counter, path, warnings);
 
-            if (CounterCatalog.Get(counter.Type) == null)
+            if (!CounterCatalog.IsKnown(counter.Type))
             {
                 return;
             }
@@ -419,7 +419,7 @@ namespace NotCounters.Core.Config
                 return;
             }
 
-            if (CounterCatalog.Get(counter.Type) == null)
+            if (!CounterCatalog.IsKnown(counter.Type))
             {
                 return;
             }
@@ -438,7 +438,7 @@ namespace NotCounters.Core.Config
 
         private static void UpgradeCounterReleaseDefaults(CounterSettings? counter, string path, List<string> warnings)
         {
-            if (counter?.Type == null || (CounterCatalog.Get(counter.Type) == null && !LegacyCounterTypeIds.IsLegacy(counter.Type)))
+            if (counter?.Type == null || (!CounterCatalog.IsKnown(counter.Type) && !LegacyCounterTypeIds.IsLegacy(counter.Type)))
             {
                 return;
             }

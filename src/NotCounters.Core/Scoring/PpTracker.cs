@@ -10,6 +10,10 @@ namespace NotCounters.Core.Scoring
     {
         private readonly StatsSnapshot _snapshot;
 
+        private AccSaberDifficulty? _accSaber;
+        private AccSaberCurve? _accCurve;
+        private PpStatus _accStatus = PpStatus.Disabled;
+
         private BeatLeaderDifficulty? _beatLeader;
         private PpStatus _beatLeaderStatusIfNoData = PpStatus.Loading;
         private BeatLeaderPpContext? _context;
@@ -55,6 +59,14 @@ namespace NotCounters.Core.Scoring
             Compute();
         }
 
+        public void SetAccSaber(AccSaberDifficulty? difficulty, AccSaberCurve? curve, PpStatus status)
+        {
+            _accSaber = difficulty;
+            _accCurve = curve;
+            _accStatus = status;
+            Compute();
+        }
+
         public void SetBeatLeader(BeatLeaderDifficulty? difficulty, PpStatus statusIfNoData)
         {
             _beatLeader = difficulty;
@@ -66,7 +78,8 @@ namespace NotCounters.Core.Scoring
         {
             _scoreSaber = leaderboard;
             _scoreSaberCurves = curves;
-            _scoreSaberMaxPp = maxPp;
+            _scoreSaberMaxPp = curves?.MaxPp ?? maxPp;
+            _multiplierLeaderboard = null;
             _scoreSaberMaxPpApproximate = maxPpApproximate;
             _scoreSaberStatusIfNoData = statusIfNoData;
             Compute();
@@ -105,6 +118,17 @@ namespace NotCounters.Core.Scoring
                 Fail(scoreSaber, "ScoreSaber pp update failed: " + ex.Message);
             }
 
+            try
+            {
+                UpdateAccSaber(_snapshot.AccSaber);
+            }
+            catch (Exception ex)
+            {
+                complete = false;
+                _snapshot.AccSaber.Status = PpStatus.Error;
+                LastError = "AccSaber AP update failed: " + ex.Message;
+            }
+
             StatsSnapshot s = _snapshot;
             _computed = complete;
             _computedAccuracy = s.Accuracy;
@@ -134,6 +158,40 @@ namespace NotCounters.Core.Scoring
             a.HasValue
                 ? b.HasValue && BitConverter.DoubleToInt64Bits(a.Value) == BitConverter.DoubleToInt64Bits(b.Value)
                 : !b.HasValue;
+
+        private void UpdateAccSaber(AccSaberInfo info)
+        {
+            info.Status = _accStatus;
+            info.Ap = info.FcAp = info.MaxAp = info.Complexity = null;
+            info.Category = string.Empty;
+            if (_accStatus != PpStatus.Ranked) return;
+            if (_accSaber == null || _accCurve == null)
+            {
+                info.Status = PpStatus.Error;
+                return;
+            }
+
+            var mods = _snapshot.Modifiers ?? ModifierSet.None;
+            if (!AccSaberCurve.Allows(mods))
+            {
+                info.Status = PpStatus.Incompatible;
+                return;
+            }
+            if (_snapshot.LevelFailed)
+            {
+                info.Status = PpStatus.Failed;
+                return;
+            }
+
+            info.Category = _accSaber.Category;
+            info.Complexity = _accSaber.Complexity;
+            bool failed = _snapshot.EnergyReachedZero;
+            if (_snapshot.Accuracy is double acc && IsFinite(acc))
+                info.Ap = _accCurve.Calculate(Clamp01(acc), _accSaber, mods, failed);
+            if (_snapshot.FcAccuracy is double fc && IsFinite(fc))
+                info.FcAp = _accCurve.Calculate(Clamp01(fc), _accSaber, mods, failed);
+            info.MaxAp = _accCurve.Calculate(1, _accSaber, mods, failed);
+        }
 
         private void UpdateBeatLeader(LeaderboardPpInfo info)
         {
@@ -257,7 +315,7 @@ namespace NotCounters.Core.Scoring
         {
             if (!ReferenceEquals(_multiplierLeaderboard, leaderboard))
             {
-                _scoreSaberMultiplier = ScoreSaberPpCalculator.Multiplier(_scoreSaberCodes, leaderboard.PositiveModifiers, leaderboard.ModifierValues);
+                _scoreSaberMultiplier = ScoreSaberPpCalculator.PpMultiplier(_scoreSaberCodes, leaderboard, _scoreSaberCurves);
                 _multiplierLeaderboard = leaderboard;
             }
 

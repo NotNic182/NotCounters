@@ -35,7 +35,15 @@ namespace NotCounters.Core.Pp
 
         public bool IsSnapshot { get; }
 
-        public bool IsUsable => !Curve.IsEmpty && !PositiveModifierCurve.IsEmpty;
+        // Per-map PPv3 responses have a map-specific PP scale and usually no positive curve.
+        public double? MaxPp { get; init; }
+
+        public long? MaxScore { get; init; }
+
+        public bool IsUsable => !Curve.IsEmpty && (MaxPp > 0 || !PositiveModifierCurve.IsEmpty);
+
+        public bool MatchesMap(ScoreSaberLeaderboard board) =>
+            MaxPp > 0 && MaxScore == board.MaxScore && !For(board.PositiveModifiers).IsEmpty;
 
         public PpCurve For(bool positiveModifiers) => positiveModifiers ? PositiveModifierCurve : Curve;
 

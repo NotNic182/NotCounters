@@ -11,11 +11,12 @@ namespace NotCounters.Hud
 {
     internal readonly struct LeaderboardLogo
     {
-        public LeaderboardLogo(Sprite sprite, Material? material, float markHeight)
+        public LeaderboardLogo(Sprite sprite, Material? material, float markHeight, bool clipToHexagon = false)
         {
             Sprite = sprite;
             Material = material;
             MarkHeight = markHeight;
+            ClipToHexagon = clipToHexagon;
         }
 
         public Sprite Sprite { get; }
@@ -23,11 +24,14 @@ namespace NotCounters.Hud
         public Material? Material { get; }
 
         public float MarkHeight { get; }
+
+        public bool ClipToHexagon { get; }
     }
 
     internal sealed class LeaderboardLogos
     {
         internal const string ScoreSaberResourceName = "ScoreSaber.Resources.logo.png";
+        internal const string AccSaberResourceName = "NotCounters.Resources.AccSaber.jpg";
 
         internal const string BeatLeaderSpriteName = "BeatLeaderLogoGradient";
         internal const string BeatLeaderMaterialName = "LogoMaterial";
@@ -41,6 +45,9 @@ namespace NotCounters.Hud
         private static Sprite? _scoreSaberLogo;
         private static bool _scoreSaberLoadFailed;
         private static bool? _scoreSaberLoaded;
+
+        private static Sprite? _accSaberLogo;
+        private static bool _accSaberLoadFailed;
 
         private static Sprite? _beatLeaderSprite;
         private static Material? _beatLeaderMaterial;
@@ -66,6 +73,17 @@ namespace NotCounters.Hud
             logo = default;
             switch (iconKey)
             {
+                case CounterIcons.AccSaber:
+                    if (_accSaberLogo == null && !_accSaberLoadFailed)
+                    {
+                        _accSaberLogo = Safe.Invoke("hud:logo-accsaber", LoadAccSaber, null);
+                        _accSaberLoadFailed = _accSaberLogo == null;
+                    }
+
+                    if (_accSaberLogo == null) return false;
+                    logo = new LeaderboardLogo(_accSaberLogo, null, 1f, clipToHexagon: true);
+                    return true;
+
                 case CounterIcons.ScoreSaber:
                     var scoreSaber = Safe.Invoke("hud:logo-scoresaber", _getScoreSaber, null);
                     if (scoreSaber == null)
@@ -145,6 +163,45 @@ namespace NotCounters.Hud
             _beatLeaderMaterial = material;
             _log.Debug($"BeatLeader logo found (sprite {sprite.rect.width}x{sprite.rect.height}, mark {_beatLeaderMarkHeight:0.##} of its height).");
             return true;
+        }
+
+        private static Sprite? LoadAccSaber()
+        {
+            using var stream = typeof(LeaderboardLogos).Assembly.GetManifestResourceStream(AccSaberResourceName);
+            if (stream == null) throw new FileNotFoundException(AccSaberResourceName);
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+
+            // Keep the JPEG intact. Mipmaps would blend the white surround into the black rim.
+            var texture = new Texture2D(2, 2, TextureFormat.RGB24, mipChain: false)
+            {
+                name = "NotCounters AccSaber logo",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontUnloadUnusedAsset,
+            };
+            Sprite? sprite = null;
+            try
+            {
+                if (!texture.LoadImage(buffer.ToArray(), markNonReadable: true))
+                    throw new InvalidDataException("Unable to decode " + AccSaberResourceName);
+
+                // The centered mark in the 677px source has a 509 x 588px outline.
+                // Inset its six edges by about four pixels to exclude JPEG edge artifacts.
+                float w = texture.width * (501f / 677f);
+                float h = texture.height * (579f / 677f);
+                var rect = new Rect((texture.width - w) * 0.5f, (texture.height - h) * 0.5f, w, h);
+                sprite = Sprite.Create(texture, rect, new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+                sprite.name = texture.name;
+                sprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                return sprite;
+            }
+            catch
+            {
+                if (sprite != null) Object.Destroy(sprite);
+                Object.Destroy(texture);
+                throw;
+            }
         }
 
         private Sprite? GetScoreSaber()

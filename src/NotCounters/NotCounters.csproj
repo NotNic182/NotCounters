@@ -3,7 +3,8 @@
     <TargetFramework>net472</TargetFramework>
     <RootNamespace>NotCounters</RootNamespace>
     <AssemblyName>NotCounters</AssemblyName>
-    <Version>1.2.1</Version>
+    <Version>1.2.4</Version>
+    <Authors>NotNic</Authors>
     <DebugType>portable</DebugType>
 
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -14,6 +15,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="manifest.json" LogicalName="NotCounters.manifest.json" />
+    <EmbeddedResource Include="Resources\AccSaber.jpg" LogicalName="NotCounters.Resources.AccSaber.jpg" />
     <EmbeddedResource Include="UI\**\*.bsml" />
 
     <Compile Include="..\NotCounters.Core\**\*.cs" Exclude="..\NotCounters.Core\obj\**;..\NotCounters.Core\bin\**" Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />

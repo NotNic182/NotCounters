@@ -38,6 +38,16 @@ namespace NotCounters.Core.Counters
 
         public const string Leaderboards = "leaderboards";
 
+        public const string ShowMaxAp = "showMaxAp";
+
+        public const string ShowFcAp = "showFcAp";
+
+        public const string ShowComplexity = "showComplexity";
+
+        public const string ShowCategory = "showCategory";
+
+        public const string HideUnranked = "hideUnranked";
+
         public const string ShowMaxPp = "showMaxPp";
 
         public const string ShowFcPp = "showFcPp";

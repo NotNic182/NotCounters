@@ -46,18 +46,18 @@ namespace NotCounters.Core.Pp
             CurvePoint[] c = _points;
             if (c.Length == 0 || double.IsNaN(x) || x <= 0) return 0;
             if (x >= c[0].X) return c[0].Y;
-            for (int i = 0; i < c.Length - 1; i++)
+            if (x < c[c.Length - 1].X) return 0;
+            // PPv3 maps can have hundreds of points. Find the bracketing pair in O(log n).
+            int left = 0, right = c.Length - 1;
+            while (right - left > 1)
             {
-                CurvePoint hi = c[i];
-                CurvePoint lo = c[i + 1];
-                if (lo.X <= x && x <= hi.X)
-                {
-                    if (hi.X == lo.X) return hi.Y;
-                    return lo.Y + (x - lo.X) / (hi.X - lo.X) * (hi.Y - lo.Y);
-                }
+                int mid = (left + right) / 2;
+                if (c[mid].X > x) left = mid;
+                else right = mid;
             }
-
-            return 0;
+            CurvePoint hi = c[left], lo = c[right];
+            if (hi.X == lo.X) return hi.Y;
+            return lo.Y + (x - lo.X) / (hi.X - lo.X) * (hi.Y - lo.Y);
         }
 
         public bool Matches(PpCurve? other, double relativeTolerance = 1e-12)

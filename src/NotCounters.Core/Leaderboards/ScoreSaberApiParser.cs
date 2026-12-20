@@ -98,13 +98,17 @@ namespace NotCounters.Core.Leaderboards
             if (!JsonRead.TryParse(json, out JToken? root, out error)) return false;
             List<CurvePoint>? normal = ReadCurve(JsonRead.Prop(root, "curve"));
             List<CurvePoint>? positive = ReadCurve(JsonRead.Prop(root, "positiveModifierCurve"));
-            if (normal == null || normal.Count == 0 || positive == null || positive.Count == 0)
+            double? maxPp = JsonRead.Double(JsonRead.Prop(root, "maxPP"));
+            long? maxScore = JsonRead.Long(JsonRead.Prop(root, "maxScore"));
+            if (normal == null || normal.Count < 2 || (maxPp == null && (positive == null || positive.Count < 2))
+                || (JsonRead.Has(root, "maxPP") && !(maxPp > 0))
+                || (maxPp.HasValue && (!(maxScore > 0) || !ValidMapCurve(normal))))
             {
-                error = "ScoreSaber pp-curve response lacks a usable curve or positiveModifierCurve.";
+                error = "ScoreSaber returned an incomplete PP curve.";
                 return false;
             }
 
-            curves = new ScoreSaberCurves(new PpCurve(normal), new PpCurve(positive));
+            curves = new ScoreSaberCurves(new PpCurve(normal), new PpCurve(positive)) { MaxPp = maxPp, MaxScore = maxScore };
             return true;
         }
 
@@ -242,6 +246,17 @@ namespace NotCounters.Core.Leaderboards
             return map.Count > 0;
         }
 
+        private static bool ValidMapCurve(List<CurvePoint> points)
+        {
+            if (points[0].X != 1 || points[0].Y <= 0 || points[points.Count - 1].X != 0 || points[points.Count - 1].Y != 0)
+                return false;
+            for (int i = 1; i < points.Count; i++)
+            {
+                if (points[i].X >= points[i - 1].X || points[i].Y < 0) return false;
+            }
+            return true;
+        }
+
         private static List<CurvePoint>? ReadCurve(JToken? token)
         {
             if (token != null && token.Type == JTokenType.String
@@ -266,7 +281,8 @@ namespace NotCounters.Core.Leaderboards
                     y = JsonRead.Double(JsonRead.Prop(o, "y"));
                 }
 
-                if (x.HasValue && y.HasValue) points.Add(new CurvePoint(x.Value, y.Value));
+                if (!x.HasValue || !y.HasValue) return null;
+                points.Add(new CurvePoint(x.Value, y.Value));
             }
 
             return points;

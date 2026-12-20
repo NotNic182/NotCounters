@@ -132,7 +132,9 @@ namespace NotCounters.Services
                 return ListenerSubscription.None;
             }
 
-            string key = source + "|" + playerId + "|" + level;
+            string endpoint = beatLeader ? settings.BeatLeaderApiBaseUrl
+                : settings.ScoreSaberApiBaseUrl + (settings.ScoreSaberPpv3 ? "|ppv3" : "|default");
+            string key = source + "|" + endpoint + "|" + playerId + "|" + level;
             if (_cache.TryGet(key, out PersonalBestInfo? cached))
             {
                 Deliver(onResult, cached);
@@ -149,7 +151,7 @@ namespace NotCounters.Services
             double wait = PersonalBestTiming.WaitSeconds(now, _lastClearAt);
             string? url = beatLeader
                 ? new BeatLeaderApi(settings.BeatLeaderApiBaseUrl).PlayerScoreUrl(playerId, level)
-                : new ScoreSaberApi(settings.ScoreSaberApiBaseUrl).PlayerScoreUrl(playerId, level,
+                : new ScoreSaberApi(settings.ScoreSaberApiBaseUrl, settings.ScoreSaberPpv3).PlayerScoreUrl(playerId, level,
                     PersonalBestTiming.CacheBuster(now, _lastClearAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
             if (url == null)
             {

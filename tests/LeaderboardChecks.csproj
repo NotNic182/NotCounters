@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>NotCounters.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/NotCounters.Core/NotCounters.Core.csproj" />
+    <Reference Include="Newtonsoft.Json"><HintPath>$(BeatSaberLibs)Newtonsoft.Json.dll</HintPath></Reference>
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+</Project>

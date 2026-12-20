@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using NotCounters.Core.Leaderboards;
 
 namespace NotCounters.Core.Pp
 {
@@ -78,6 +79,20 @@ namespace NotCounters.Core.Pp
             return m;
         }
 
+        // ScoreSaber's per-map system uses raw accuracy and disqualifies negative mods.
+        // The Default realm still uses the legacy score adjustments.
+        public static double PpMultiplier(IEnumerable<string>? codes, ScoreSaberLeaderboard leaderboard, ScoreSaberCurves? curves)
+        {
+            if (leaderboard.RealmId != ScoreSaberApi.Ppv3Realm && curves?.MaxPp == null)
+                return Multiplier(codes, leaderboard.PositiveModifiers, leaderboard.ModifierValues);
+
+            foreach (string code in DistinctCodes(codes))
+            {
+                if (code is "NF" or "NO" or "NB" or "NA" or "SS") return 0;
+            }
+            return 1;
+        }
+
         public static long ModifiedScore(long baseScore, IEnumerable<string>? codes, bool positiveAllowed, IReadOnlyDictionary<string, double>? values = null)
         {
             double v = Math.Floor(baseScore * Multiplier(codes, positiveAllowed, values) + 0.5);
@@ -93,9 +108,11 @@ namespace NotCounters.Core.Pp
         public static double? Pp(long baseScore, IEnumerable<string>? codes, ScoreSaberPlayOutcome outcome,
             ScoreSaberLeaderboard? leaderboard, ScoreSaberCurves? curves = null, double? maxPp = null, bool includeQualified = false)
         {
-            if (!TryGate(leaderboard, maxPp, includeQualified, out double resolvedMaxPp)) return null;
+            if (!TryGate(leaderboard, curves, maxPp, includeQualified, out double resolvedMaxPp)) return null;
             if (outcome != ScoreSaberPlayOutcome.Clear) return 0;
             ScoreSaberLeaderboard lb = leaderboard!;
+            if (curves?.MaxPp != null)
+                return LivePpCore(baseScore / (double)lb.MaxScore, PpMultiplier(codes, lb, curves), lb, curves, resolvedMaxPp);
             double x = ModifiedScore(baseScore, codes, lb) / (double)lb.MaxScore;
             return Finite(resolvedMaxPp * CurveFor(lb, curves).Multiplier(x));
         }
@@ -104,16 +121,16 @@ namespace NotCounters.Core.Pp
             ScoreSaberCurves? curves = null, double? maxPp = null, bool includeQualified = false)
         {
             if (!PpNumerics.IsFinite(relativeAccuracy)) return null;
-            if (!TryGate(leaderboard, maxPp, includeQualified, out double resolvedMaxPp)) return null;
+            if (!TryGate(leaderboard, curves, maxPp, includeQualified, out double resolvedMaxPp)) return null;
             ScoreSaberLeaderboard lb = leaderboard!;
-            return LivePpCore(relativeAccuracy, Multiplier(codes, lb.PositiveModifiers, lb.ModifierValues), lb, curves, resolvedMaxPp);
+            return LivePpCore(relativeAccuracy, PpMultiplier(codes, lb, curves), lb, curves, resolvedMaxPp);
         }
 
         public static double? LivePpWithMultiplier(double relativeAccuracy, double modifierMultiplier, ScoreSaberLeaderboard? leaderboard,
             ScoreSaberCurves? curves = null, double? maxPp = null, bool includeQualified = false)
         {
             if (!PpNumerics.IsFinite(relativeAccuracy)) return null;
-            if (!TryGate(leaderboard, maxPp, includeQualified, out double resolvedMaxPp)) return null;
+            if (!TryGate(leaderboard, curves, maxPp, includeQualified, out double resolvedMaxPp)) return null;
             return LivePpCore(relativeAccuracy, modifierMultiplier, leaderboard!, curves, resolvedMaxPp);
         }
 
@@ -126,6 +143,7 @@ namespace NotCounters.Core.Pp
 
             if (leaderboard == null) return null;
             if (leaderboard.MaxPp is double exact && PpNumerics.IsFinite(exact) && exact > 0) return exact;
+            if (leaderboard.RealmId == ScoreSaberApi.Ppv3Realm) return null;
             double fromStars = MaxPpFromStars(leaderboard.Stars);
             if (fromStars > 0) return fromStars;
             if (leaderboard.V1MaxPp is double v1 && PpNumerics.IsFinite(v1) && v1 > 0) return v1;
@@ -214,14 +232,16 @@ namespace NotCounters.Core.Pp
                 "No stars or maxPP available.");
         }
 
-        private static bool TryGate(ScoreSaberLeaderboard? lb, double? maxPp, bool includeQualified, out double resolved)
+        private static bool TryGate(ScoreSaberLeaderboard? lb, ScoreSaberCurves? curves, double? maxPp, bool includeQualified, out double resolved)
         {
             resolved = 0;
             if (lb == null || lb.MaxScore <= 0) return false;
             bool statusOk = lb.Status == ScoreSaberLeaderboardStatus.Ranked
                             || (includeQualified && lb.Status == ScoreSaberLeaderboardStatus.Qualified && lb.Stars > 0);
             if (!statusOk) return false;
-            double? r = ResolveMaxPp(lb, maxPp);
+            if (lb.RealmId == ScoreSaberApi.Ppv3Realm && curves?.MaxPp == null) return false;
+            if (curves?.MaxPp != null && !curves.MatchesMap(lb)) return false;
+            double? r = ResolveMaxPp(lb, curves?.MaxPp ?? maxPp);
             if (!r.HasValue || !(r.Value > 0)) return false;
             resolved = r.Value;
             return true;

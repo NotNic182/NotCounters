@@ -69,6 +69,10 @@ namespace NotCounters.Core.Preview
 
             _ppTracker = new PpTracker(snapshot);
             _ppTracker.SetModifiers(ModifierSet.None);
+            _ppTracker.SetAccSaber(new AccSaberDifficulty
+            {
+                Category = "Standard Acc", Complexity = 7, MaxScore = FullMapMaxMultipliedScore,
+            }, AccSaberCurve.Preview, PpStatus.Ranked);
 
             int scoredObjects = summary.TotalNotes + summary.TotalChainLinks;
             SetPersonalBest(snapshot.PersonalBest, PbSource.Local, LocalPersonalBestAccuracy, scoredObjects);

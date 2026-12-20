@@ -53,8 +53,6 @@ namespace NotCounters.Core.Pp
 
     public static class BeatLeaderPpCalculator
     {
-        private static readonly string[] SpeedSets = { "SS", "FS", "SF" };
-
         public static BeatLeaderPpContext CreateContext(BeatLeaderDifficulty? difficulty, string? modifiers) =>
             BeatLeaderPpContext.Create(difficulty, modifiers);
 
@@ -107,7 +105,7 @@ namespace NotCounters.Core.Pp
             if (difficulty == null || !difficulty.NoteSpan.HasValue) return new BeatLeaderDriftReport(checks, false);
 
             AddCheck(checks, string.Empty, difficulty.Stars, difficulty, tolerance);
-            foreach (string set in SpeedSets)
+            foreach (string set in C.SpeedTimescales.Keys)
             {
                 if (difficulty.HasModifierRating(set, "AccRating"))
                 {

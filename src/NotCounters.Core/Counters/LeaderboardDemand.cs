@@ -31,25 +31,38 @@ namespace NotCounters.Core.Counters
             }
         }
 
-        public static bool Needs(HudLayout? layout)
+        public static bool Needs(HudLayout? layout) => Needs(layout, null);
+
+        public static bool Needs(HudLayout? layout, bool? accSaber)
         {
             if (layout?.Counters == null) return false;
             foreach (CounterSettings counter in layout.Counters)
             {
-                if (UsesLeaderboardData(counter)) return true;
+                if (!UsesLeaderboardData(counter)) continue;
+                if (!accSaber.HasValue) return true;
+                if (counter.Type != CounterTypeIds.Pp)
+                {
+                    if (!accSaber.Value) return true;
+                    continue;
+                }
+
+                var boards = LeaderboardSelection.For(counter);
+                if (accSaber.Value ? boards.AccSaber : boards.BeatLeader || boards.ScoreSaber) return true;
             }
 
             return false;
         }
 
-        public static bool Needs(HudProfile? profile)
+        public static bool Needs(HudProfile? profile) => Needs(profile, null);
+
+        public static bool Needs(HudProfile? profile, bool? accSaber)
         {
             if (profile == null) return false;
-            if (Needs(profile.Layout)) return true;
+            if (Needs(profile.Layout, accSaber)) return true;
             if (profile.EnvironmentOverrides == null) return false;
             foreach (KeyValuePair<string, HudLayout> environment in profile.EnvironmentOverrides)
             {
-                if (Needs(environment.Value)) return true;
+                if (Needs(environment.Value, accSaber)) return true;
             }
 
             return false;

@@ -167,7 +167,7 @@ internal static class HudChecks
             Check(choices.Where(c => c.IsVanilla).Select(c => c.Id).SequenceEqual(VanillaElementPresence.RemovedIds(target)),
                 "Missing vanilla restore rows");
             Check(choices.Where(c => !c.IsVanilla).Select(c => c.Id).OrderBy(id => id)
-                .SequenceEqual(CounterCatalog.All.Select(p => p.Descriptor.TypeId).OrderBy(id => id)),
+                .SequenceEqual(CounterCatalog.Descriptors.Select(d => d.TypeId).OrderBy(id => id)),
                 "Add must offer each counter exactly once");
         }
     }

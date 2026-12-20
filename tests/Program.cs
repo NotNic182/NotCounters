@@ -6,3 +6,4 @@ BeatLeaderChecks.Run(live);
 PersonalBestChecks.Run();
 AccSaberChecks.Run(live);
 HudChecks.Run();
+CustomCounterChecks.Run();

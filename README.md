@@ -32,6 +32,12 @@ Settings are saved in `UserData/NotCounters/`.
 - The right panel has environments, profiles and options
 - **Save & Exit** when you're done (or Esc on desktop)
 
+## Custom counters
+
+Starting with NotCounters 1.3.0, other mods can add counters to the **Add** list. Each one shows the name of the mod it comes from.
+
+Making a mod? Start with the [custom counters guide](docs/CustomCounters.md) or build the [AccSaber AP gap example](examples/CustomCounterExample/README.md).
+
 ## Leaderboard counters
 
 In **MODS → NotCounters**, select **PP** on the left panel. If it is missing, choose **Elements → Add → PP**. Under **Settings → PP options → Leaderboards**, choose **All three**, a pair or one leaderboard. Choose **Save & Exit** on the right.
@@ -57,9 +63,9 @@ dotnet build NotCounters.sln -c Release
 It looks for the game in `../../../1.40.8` and then two folders up from the repo (`<game>/ModSource/NotCounters`). Otherwise set
 `BEAT_SABER_DIR` to your game folder. Add `-p:InstallToGame=true` to copy the dll into Plugins after the build.
 
-### Testing the leaderboard calculations
+### Testing counters and leaderboards
 
-With the same game path configured, run the offline checks from a Windows PowerShell prompt.
+With the same game path configured, run the offline checks for custom counter registration, editor options, profiles and leaderboard calculations in PowerShell.
 
 ```powershell
 dotnet run --project tests/LeaderboardChecks.csproj -c Release

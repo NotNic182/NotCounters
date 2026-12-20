@@ -656,7 +656,7 @@ namespace NotCounters.UI.Panels
                 return RowText(id, CounterRowColor, "counter");
             }
 
-            var state = CounterCatalog.GetDescriptor(counter.Type) == null ? "counter, unsupported" : counter.Enabled ? "counter" : "counter, hidden";
+            var state = CounterCatalog.GetDescriptor(counter.Type) == null ? UnknownCounterText.RowState(counter.Type) : counter.Enabled ? "counter" : "counter, hidden";
             return RowText(LayoutEditing.DisplayName(counter), CounterRowColor, state);
         }
 
@@ -780,6 +780,7 @@ namespace NotCounters.UI.Panels
                     CounterCategory.Leaderboard when choice.Id == CounterTypeIds.Pp => "BeatLeader + ScoreSaber + AccSaber",
                     _ => "Counter - " + CategoryName(choice.Category.Value),
                 };
+                if (choice.Source != null) subtext += " - from " + choice.Source;
                 _addRows.Add(choice);
                 _addCells.Add(new CustomListTableData.CustomCellInfo(choice.DisplayName, subtext));
             }

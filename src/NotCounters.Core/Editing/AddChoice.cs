@@ -19,6 +19,7 @@ namespace NotCounters.Core.Editing
             DisplayName = counter.DisplayName;
             Description = counter.Description;
             Category = counter.Category;
+            Source = CounterCatalog.GetCustom(counter.TypeId)?.Source;
         }
 
         private AddChoice(VanillaElementDescriptor element)
@@ -31,6 +32,7 @@ namespace NotCounters.Core.Editing
         public string Id { get; }
         public string DisplayName { get; }
         public string Description { get; }
+        public string? Source { get; }
         public CounterCategory? Category { get; }
         public bool IsVanilla => !Category.HasValue;
 
@@ -44,7 +46,7 @@ namespace NotCounters.Core.Editing
                 if (VanillaElementCatalog.Get(id) is VanillaElementDescriptor element)
                     yield return new AddChoice(element);
 
-            foreach (var descriptor in CounterCatalog.All.Select(p => p.Descriptor)
+            foreach (var descriptor in CounterCatalog.Descriptors
                          .Where(d => !FirstRows.Contains(d.TypeId)).OrderBy(d => d.Category))
                 yield return new AddChoice(descriptor);
         }

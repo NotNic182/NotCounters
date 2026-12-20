@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
 using NotCounters.Core.Config;
 
 namespace NotCounters.Core.Counters.Presenters
@@ -7,31 +6,21 @@ namespace NotCounters.Core.Counters.Presenters
     internal static class OptionBuilder
     {
         public static CounterOptionDescriptor Bool(string key, string displayName, bool defaultValue, string help) =>
-            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Bool, new JValue(defaultValue)) { HelpText = help };
+            CounterOptionDescriptor.Bool(key, displayName, defaultValue, help);
 
         public static CounterOptionDescriptor Int(string key, string displayName, int defaultValue, int min, int max, int step, string help) =>
-            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Int, new JValue((long)defaultValue))
-            {
-                HelpText = help,
-                Min = min,
-                Max = max,
-                Step = step,
-            };
+            CounterOptionDescriptor.Int(key, displayName, defaultValue, min, max, step, help);
 
         public static CounterOptionDescriptor Text(string key, string displayName, string defaultValue, string help) =>
-            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Text, new JValue(defaultValue)) { HelpText = help };
+            CounterOptionDescriptor.Text(key, displayName, defaultValue, help);
 
         public static CounterOptionDescriptor Choice(string key, string displayName, string defaultValue, string help, params KeyValuePair<string, string>[] choices) =>
-            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Choice, new JValue(defaultValue))
-            {
-                HelpText = help,
-                Choices = choices,
-            };
+            CounterOptionDescriptor.Choice(key, displayName, defaultValue, help, choices);
 
         public static CounterOptionDescriptor Color(string key, string displayName, ColorValue defaultValue, string help) =>
-            new CounterOptionDescriptor(key, displayName, CounterOptionKind.Color, new JValue(defaultValue.ToHex())) { HelpText = help };
+            CounterOptionDescriptor.Color(key, displayName, defaultValue, help);
 
-        public static KeyValuePair<string, string> Item(string key, string label) => new KeyValuePair<string, string>(key, label);
+        public static KeyValuePair<string, string> Item(string key, string label) => CounterOptionDescriptor.Item(key, label);
 
         public static CounterOptionDescriptor Grouping(string defaultValue) =>
             Choice(

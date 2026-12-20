@@ -13,11 +13,14 @@ using Zenject;
 
 namespace NotCounters.Services
 {
-    internal sealed class LeaderboardDataService : ILeaderboardDataService, IInitializable, ITickable, IDisposable
+    internal sealed partial class LeaderboardDataService : ILeaderboardDataService, IInitializable, ITickable, IDisposable
     {
         public static readonly TimeSpan ErrorRetryDelay = TimeSpan.FromSeconds(30);
 
         public static readonly TimeSpan StalePendingAge = TimeSpan.FromMinutes(30);
+
+        // Keep both the rating and the curve short-lived while the PPv3 realm is rebalanced.
+        private static readonly TimeSpan Ppv3Lifetime = TimeSpan.FromMinutes(15);
 
         private const int BackSolveScoreCount = 10;
 
@@ -31,11 +34,10 @@ namespace NotCounters.Services
         private readonly LeaderboardCache<LeaderboardCacheKey, BeatLeaderPart> _beatLeaderParts =
             new LeaderboardCache<LeaderboardCacheKey, BeatLeaderPart>(LeaderboardCache<LeaderboardCacheKey, BeatLeaderPart>.SessionLifetime);
 
-        private readonly LeaderboardCache<LeaderboardCacheKey, ScoreSaberPart> _scoreSaberParts =
-            new LeaderboardCache<LeaderboardCacheKey, ScoreSaberPart>(LeaderboardCache<LeaderboardCacheKey, ScoreSaberPart>.SessionLifetime);
+        private readonly LeaderboardCache<(LevelIdentity, bool), ScoreSaberPart> _scoreSaberParts =
+            new LeaderboardCache<(LevelIdentity, bool), ScoreSaberPart>(LeaderboardCache<(LevelIdentity, bool), ScoreSaberPart>.SessionLifetime);
 
-        private readonly Dictionary<LevelIdentity, PendingLevel> _inProgress = new Dictionary<LevelIdentity, PendingLevel>();
-        private readonly Dictionary<int, CurveState> _curves = new Dictionary<int, CurveState>();
+        private readonly Dictionary<(LevelIdentity, bool), PendingLevel> _inProgress = new Dictionary<(LevelIdentity, bool), PendingLevel>();
         private bool _disposed;
 
         public LeaderboardDataService(IConfigService config, LeaderboardRequestScheduler scheduler, SiraLog log)
@@ -111,7 +113,8 @@ namespace NotCounters.Services
             _disposed = true;
             _disk.Flush();
             _inProgress.Clear();
-            _curves.Clear();
+            _accPending.Clear();
+            _accCurveWaiters.Clear();
         }
 
         private TimeSpan DiskCacheLifetime
@@ -163,7 +166,8 @@ namespace NotCounters.Services
                 return ListenerSubscription.None;
             }
 
-            if (_inProgress.TryGetValue(level, out PendingLevel? running))
+            var key = (level, _config.Config.Global.ScoreSaberPpv3);
+            if (_inProgress.TryGetValue(key, out PendingLevel? running))
             {
                 if (MonotonicClock.Now - running.StartedAt < StalePendingAge.TotalSeconds)
                 {
@@ -177,7 +181,7 @@ namespace NotCounters.Services
                 }
 
                 _log.Warn($"Leaderboard data for {level} has been pending for over {StalePendingAge.TotalMinutes:0} minutes; requesting it again.");
-                _inProgress.Remove(level);
+                _inProgress.Remove(key);
             }
 
             GlobalSettings settings = _config.Config.Global;
@@ -190,9 +194,9 @@ namespace NotCounters.Services
                 return ListenerSubscription.None;
             }
 
-            var pending = new PendingLevel(level, result, MonotonicClock.Now);
+            var pending = new PendingLevel(level, result, MonotonicClock.Now, settings.ScoreSaberPpv3);
             IDisposable subscription = Subscribe(pending, onUpdate);
-            _inProgress[level] = pending;
+            _inProgress[key] = pending;
             bool resolvedFromCache = pending.HasFinalPart;
 
             if (fetchBeatLeader)
@@ -265,7 +269,7 @@ namespace NotCounters.Services
                 return true;
             }
 
-            if (_scoreSaberParts.TryGet(LeaderboardCacheKey.For(LeaderboardService.ScoreSaber, level), out ScoreSaberPart? part))
+            if (_scoreSaberParts.TryGet((level, settings.ScoreSaberPpv3), out ScoreSaberPart? part))
             {
                 part.ApplyTo(result);
                 return true;
@@ -283,7 +287,7 @@ namespace NotCounters.Services
             {
                 if (IsCurrent(pending))
                 {
-                    _inProgress.Remove(pending.Level);
+                    _inProgress.Remove(pending.Key);
                 }
 
                 pending.Listeners.Clear();
@@ -296,7 +300,7 @@ namespace NotCounters.Services
         }
 
         private bool IsCurrent(PendingLevel pending) =>
-            _inProgress.TryGetValue(pending.Level, out PendingLevel? current) && ReferenceEquals(current, pending);
+            _inProgress.TryGetValue(pending.Key, out PendingLevel? current) && ReferenceEquals(current, pending);
 
         private void ReleaseIfComplete(PendingLevel pending)
         {
@@ -412,7 +416,7 @@ namespace NotCounters.Services
 
         private void StartScoreSaber(PendingLevel pending, GlobalSettings settings)
         {
-            var job = new ScoreSaberJob(pending, new ScoreSaberApi(settings.ScoreSaberApiBaseUrl));
+            var job = new ScoreSaberJob(pending, new ScoreSaberApi(settings.ScoreSaberApiBaseUrl, settings.ScoreSaberPpv3));
             LevelIdentity level = pending.Level;
             string? url = job.Api.LeaderboardUrl(level);
             if (url == null)
@@ -421,14 +425,14 @@ namespace NotCounters.Services
                 return;
             }
 
-            if (TryReadDisk(ScoreSaberV2DiskKey(level), out string v2Body)
-                && ScoreSaberApiParser.TryParseLeaderboardV2(v2Body, out ScoreSaberLeaderboard? fromV2, out _))
+            if (TryReadDisk(url, out string v2Body, job.CacheLifetime)
+                && ScoreSaberApiParser.TryParseLeaderboardV2(v2Body, out ScoreSaberLeaderboard? fromV2, out _) && job.Accepts(fromV2))
             {
                 OnScoreSaberLeaderboard(job, fromV2);
                 return;
             }
 
-            if (TryReadDisk(ScoreSaberV1DiskKey(level), out string v1Body)
+            if (job.Api.RealmId == ScoreSaberApi.DefaultRealm && TryReadDisk(ScoreSaberV1DiskKey(level), out string v1Body)
                 && ScoreSaberApiParser.TryParseInfoV1(v1Body, out ScoreSaberLeaderboard? fromV1, out _))
             {
                 OnScoreSaberLeaderboard(job, fromV1);
@@ -443,15 +447,16 @@ namespace NotCounters.Services
             switch (response.Outcome)
             {
                 case LeaderboardRequestOutcome.Success:
-                    if (ScoreSaberApiParser.TryParseLeaderboardV2(response.Http.Body, out ScoreSaberLeaderboard? leaderboard, out string? error))
+                    if (ScoreSaberApiParser.TryParseLeaderboardV2(response.Http.Body, out ScoreSaberLeaderboard? leaderboard, out string? error) && job.Accepts(leaderboard))
                     {
-                        WriteDisk(ScoreSaberV2DiskKey(job.Level), response.Http.Body);
+                        WriteDisk(job.Api.LeaderboardUrl(job.Level)!, response.Http.Body);
                         OnScoreSaberLeaderboard(job, leaderboard);
                     }
                     else
                     {
-                        _log.Warn($"ScoreSaber v2 response for {job.Level} could not be parsed ({error}); trying the v1 info endpoint.");
-                        RequestScoreSaberV1(job);
+                        _log.Warn($"Invalid ScoreSaber leaderboard for {job.Level} ({error ?? "unexpected difficulty or realm"}).");
+                        if (job.Api.RealmId == ScoreSaberApi.DefaultRealm) RequestScoreSaberV1(job);
+                        else FailScoreSaber(job.Pending, job);
                     }
 
                     break;
@@ -499,21 +504,70 @@ namespace NotCounters.Services
         private void OnScoreSaberLeaderboard(ScoreSaberJob job, ScoreSaberLeaderboard leaderboard)
         {
             job.Leaderboard = leaderboard;
-            bool ranked = leaderboard.IsRanked;
-            bool needsCurves = ranked || leaderboard.Status == ScoreSaberLeaderboardStatus.Qualified;
-
-            job.OutstandingSteps = 1 + (ranked ? 1 : 0) + (needsCurves ? 1 : 0);
-            if (ranked)
+            if (!leaderboard.IsRanked && leaderboard.Status != ScoreSaberLeaderboardStatus.Qualified)
             {
-                FetchTopScores(job);
+                // Unranked maps can carry the Default realm ID even on a PPv3 request.
+                CompleteScoreSaber(job, ScoreSaberPart.Found(leaderboard, null, null, false), job.CacheLifetime);
+                return;
             }
 
-            if (needsCurves)
+            if (leaderboard.RealmId != job.Api.RealmId || leaderboard.Id <= 0)
             {
-                EnsureCurves(leaderboard.RealmId, job.Api, () => GuardedStepDone(job));
+                _log.Warn($"Unexpected ScoreSaber realm or leaderboard for {job.Level}.");
+                FailScoreSaber(job.Pending, job);
+                return;
             }
 
-            GuardedStepDone(job);
+            string url = job.Api.PpCurveUrl(leaderboard.RealmId, leaderboard.Id);
+            if (TryReadDisk(url, out string body, job.CacheLifetime) && TryUseCurve(job, body, out _)) return;
+
+            _scheduler.Enqueue(LeaderboardService.ScoreSaber, url, GuardScoreSaber(job, (j, response) =>
+            {
+                string? error = null;
+                if (response.Outcome == LeaderboardRequestOutcome.Success &&
+                    TryUseCurve(j, response.Http.Body, out error))
+                {
+                    WriteDisk(url, response.Http.Body);
+                    return;
+                }
+
+                _log.Warn($"ScoreSaber curve unavailable for {job.Level} ({error ?? response.Reason}).");
+                if (job.Api.RealmId == ScoreSaberApi.Ppv3Realm)
+                {
+                    // Never mix a legacy snapshot with PPv3 stars.
+                    FailScoreSaber(job.Pending, job);
+                    return;
+                }
+                UseLegacyCurve(job, ScoreSaberCurves.Snapshot);
+            }));
+        }
+
+        private bool TryUseCurve(ScoreSaberJob job, string? body, out string? error)
+        {
+            if (!ScoreSaberApiParser.TryParseCurves(body, out ScoreSaberCurves? curves, out error)) return false;
+            ScoreSaberLeaderboard board = job.Leaderboard!;
+            if (curves.MaxPp == null && job.Api.RealmId == ScoreSaberApi.DefaultRealm)
+            {
+                UseLegacyCurve(job, curves);
+                return true;
+            }
+            if (!curves.MatchesMap(board))
+            {
+                error = "Missing map curve or mismatched maximum score";
+                return false;
+            }
+
+            _log.Debug($"ScoreSaber realm {board.RealmId}, leaderboard {board.Id}, stars {board.Stars}, PP scale {curves.MaxPp}.");
+            CompleteScoreSaber(job, ScoreSaberPart.Found(board, curves, curves.MaxPp, !board.IsRanked),
+                Ppv3Lifetime);
+            return true;
+        }
+
+        private void UseLegacyCurve(ScoreSaberJob job, ScoreSaberCurves curves)
+        {
+            job.Curves = curves;
+            if (job.Leaderboard!.IsRanked) FetchTopScores(job);
+            else FinalizeScoreSaber(job);
         }
 
         private void FetchTopScores(ScoreSaberJob job)
@@ -524,14 +578,14 @@ namespace NotCounters.Services
                 && ScoreSaberApiParser.TryParseScores(cachedBody, out IReadOnlyList<ScoreSaberScoreSample> cachedScores, out _))
             {
                 job.Scores = cachedScores;
-                GuardedStepDone(job);
+                FinalizeScoreSaber(job);
                 return;
             }
 
             string? url = job.Api.LeaderboardScoresUrl(leaderboardId, BackSolveScoreCount);
             if (url == null)
             {
-                GuardedStepDone(job);
+                FinalizeScoreSaber(job);
                 return;
             }
 
@@ -550,40 +604,14 @@ namespace NotCounters.Services
                     }
                 }
 
-                ScoreSaberStepDone(j);
+                FinalizeScoreSaber(j);
             }));
-        }
-
-        private void ScoreSaberStepDone(ScoreSaberJob job)
-        {
-            if (job.Finished)
-            {
-                return;
-            }
-
-            if (--job.OutstandingSteps == 0)
-            {
-                FinalizeScoreSaber(job);
-            }
-        }
-
-        private void GuardedStepDone(ScoreSaberJob job)
-        {
-            try
-            {
-                ScoreSaberStepDone(job);
-            }
-            catch (Exception ex)
-            {
-                Safe.Report("Leaderboards.ScoreSaberFinalize", ex);
-                FailScoreSaber(job.Pending, job);
-            }
         }
 
         private void FinalizeScoreSaber(ScoreSaberJob job)
         {
             ScoreSaberLeaderboard leaderboard = job.Leaderboard!;
-            ScoreSaberCurves curves = ScoreSaberCurves.Choose(LiveCurves(leaderboard.RealmId), out _);
+            ScoreSaberCurves curves = job.Curves!;
             double? maxPp = null;
             bool approximate = false;
 
@@ -618,7 +646,7 @@ namespace NotCounters.Services
 
             _log.Debug($"ScoreSaber {job.Level}: {leaderboard.Status}, stars {leaderboard.Stars.ToString("0.00", CultureInfo.InvariantCulture)}, maxPP {maxPp?.ToString("0.###", CultureInfo.InvariantCulture) ?? "-"}{(approximate ? " (approx.)" : string.Empty)}.");
             CompleteScoreSaber(job, ScoreSaberPart.Found(leaderboard, curves, maxPp, approximate),
-                LeaderboardCache<LeaderboardCacheKey, ScoreSaberPart>.SessionLifetime);
+                LeaderboardCache<(LevelIdentity, bool), ScoreSaberPart>.SessionLifetime);
         }
 
         private void CompleteScoreSaberFromOutcome(ScoreSaberJob job, LeaderboardRequestOutcome outcome)
@@ -626,7 +654,7 @@ namespace NotCounters.Services
             switch (outcome)
             {
                 case LeaderboardRequestOutcome.NotFound:
-                    CompleteScoreSaber(job, ScoreSaberPart.Failed(LeaderboardFetchStatus.NotFound), LeaderboardCache<LeaderboardCacheKey, ScoreSaberPart>.SessionLifetime);
+                    CompleteScoreSaber(job, ScoreSaberPart.Failed(LeaderboardFetchStatus.NotFound), job.CacheLifetime);
                     break;
                 case LeaderboardRequestOutcome.Dropped:
                     CompleteScoreSaber(job, ScoreSaberPart.Failed(LeaderboardFetchStatus.NetworkError), cacheFor: null);
@@ -657,7 +685,7 @@ namespace NotCounters.Services
 
             if (cacheFor.HasValue)
             {
-                _scoreSaberParts.Set(LeaderboardCacheKey.For(LeaderboardService.ScoreSaber, pending.Level), part, cacheFor.Value);
+                _scoreSaberParts.Set(pending.Key, part, cacheFor.Value);
             }
 
             part.ApplyTo(pending.Result);
@@ -695,108 +723,11 @@ namespace NotCounters.Services
                 }
             };
 
-        private ScoreSaberCurves? LiveCurves(int realmId) =>
-            _curves.TryGetValue(NormalizeRealm(realmId), out CurveState? state) ? state.Live : null;
-
-        private void EnsureCurves(int realmId, ScoreSaberApi api, Action onReady)
-        {
-            int realm = NormalizeRealm(realmId);
-            if (!_curves.TryGetValue(realm, out CurveState? state))
-            {
-                state = new CurveState();
-                _curves[realm] = state;
-            }
-
-            if (state.Live != null || (!state.Fetching && MonotonicClock.Now < state.RetryNotBefore))
-            {
-                onReady();
-                return;
-            }
-
-            state.Waiters.Add(onReady);
-            if (state.Fetching)
-            {
-                return;
-            }
-
-            string diskKey = ScoreSaberCurveDiskKey(realm);
-            if (TryReadDisk(diskKey, out string cachedBody)
-                && ScoreSaberApiParser.TryParseCurves(cachedBody, out ScoreSaberCurves? cached, out _))
-            {
-                SetCurves(realm, state, cached);
-                return;
-            }
-
-            state.Fetching = true;
-            _scheduler.Enqueue(LeaderboardService.ScoreSaber, api.PpCurveUrl(realm), response =>
-            {
-                state.Fetching = false;
-                if (_disposed)
-                {
-                    return;
-                }
-
-                try
-                {
-                    OnCurveResponse(realm, state, diskKey, response);
-                }
-                catch (Exception ex)
-                {
-                    Safe.Report("Leaderboards.CurveResponse", ex);
-                }
-                finally
-                {
-                    ReleaseCurveWaiters(state);
-                }
-            });
-        }
-
-        private void OnCurveResponse(int realm, CurveState state, string diskKey, LeaderboardResponse response)
-        {
-            string? error = null;
-            if (response.Outcome == LeaderboardRequestOutcome.Success
-                && ScoreSaberApiParser.TryParseCurves(response.Http.Body, out ScoreSaberCurves? live, out error))
-            {
-                WriteDisk(diskKey, response.Http.Body);
-                SetCurves(realm, state, live);
-                return;
-            }
-
-            if (response.Outcome != LeaderboardRequestOutcome.Dropped)
-            {
-                state.RetryNotBefore = MonotonicClock.Now + ErrorRetryDelay.TotalSeconds;
-            }
-
-            _log.Warn($"ScoreSaber pp curve for realm {realm} unavailable ({error ?? response.Reason}); using the embedded {ScoreSaberCurves.SnapshotDate} snapshot.");
-        }
-
-        private void SetCurves(int realm, CurveState state, ScoreSaberCurves live)
-        {
-            state.Live = live;
-            if (live.DiffersFromSnapshot)
-            {
-                _log.Info($"ScoreSaber pp curve for realm {realm} differs from the embedded {ScoreSaberCurves.SnapshotDate} snapshot; using the live curve.");
-            }
-
-            ReleaseCurveWaiters(state);
-        }
-
-        private static void ReleaseCurveWaiters(CurveState state)
-        {
-            Action[] waiters = state.Waiters.ToArray();
-            state.Waiters.Clear();
-            foreach (Action waiter in waiters)
-            {
-                Safe.Invoke("Leaderboards.CurveWaiter", waiter);
-            }
-        }
-
-        private static int NormalizeRealm(int realmId) => realmId > 0 ? realmId : 1;
-
-        private bool TryReadDisk(string key, out string body)
+        private bool TryReadDisk(string key, out string body, TimeSpan? limit = null)
         {
             body = string.Empty;
             TimeSpan lifetime = DiskCacheLifetime;
+            if (limit.HasValue && lifetime > limit.Value) lifetime = limit.Value;
             return lifetime > TimeSpan.Zero && _disk.TryGet(key, lifetime, out body);
         }
 
@@ -810,22 +741,21 @@ namespace NotCounters.Services
 
         private static string BeatLeaderDiskKey(LevelIdentity level) => ("bl/leaderboard/" + level).ToLowerInvariant();
 
-        private static string ScoreSaberV2DiskKey(LevelIdentity level) => ("ss/leaderboard-v2/" + level).ToLowerInvariant();
-
         private static string ScoreSaberV1DiskKey(LevelIdentity level) => ("ss/leaderboard-v1/" + level).ToLowerInvariant();
 
         private static string ScoreSaberScoresDiskKey(long leaderboardId) =>
             "ss/scores/" + leaderboardId.ToString(CultureInfo.InvariantCulture);
 
-        private static string ScoreSaberCurveDiskKey(int realm) => "ss/pp-curve/" + realm.ToString(CultureInfo.InvariantCulture);
-
         private sealed class PendingLevel
         {
-            public PendingLevel(LevelIdentity level, LeaderboardDataResult result, double startedAt)
+            public (LevelIdentity, bool) Key { get; }
+
+            public PendingLevel(LevelIdentity level, LeaderboardDataResult result, double startedAt, bool ppv3)
             {
                 Level = level;
                 Result = result;
                 StartedAt = startedAt;
+                Key = (level, ppv3);
             }
 
             public LevelIdentity Level { get; }
@@ -856,24 +786,22 @@ namespace NotCounters.Services
 
             public ScoreSaberApi Api { get; }
 
+            public TimeSpan CacheLifetime => Api.RealmId == ScoreSaberApi.Ppv3Realm ? Ppv3Lifetime : TimeSpan.MaxValue;
+
+            public bool Accepts(ScoreSaberLeaderboard board) =>
+                board.Id > 0 && board.Status != ScoreSaberLeaderboardStatus.Unknown &&
+                (board.Hash == null || string.Equals(board.Hash, Level.Hash, StringComparison.OrdinalIgnoreCase)) &&
+                (board.Difficulty == 0 || board.Difficulty == Level.ScoreSaberDifficulty) &&
+                (board.GameMode == null || string.Equals(board.GameMode, Level.ScoreSaberGameMode, StringComparison.OrdinalIgnoreCase)) &&
+                (board.RealmId == Api.RealmId || board.Status is ScoreSaberLeaderboardStatus.Unranked or ScoreSaberLeaderboardStatus.Loved);
+
             public ScoreSaberLeaderboard? Leaderboard { get; set; }
 
             public IReadOnlyList<ScoreSaberScoreSample>? Scores { get; set; }
 
-            public int OutstandingSteps { get; set; }
+            public ScoreSaberCurves? Curves { get; set; }
 
             public bool Finished { get; set; }
-        }
-
-        private sealed class CurveState
-        {
-            public ScoreSaberCurves? Live { get; set; }
-
-            public bool Fetching { get; set; }
-
-            public double RetryNotBefore { get; set; }
-
-            public List<Action> Waiters { get; } = new List<Action>();
         }
 
         private sealed class BeatLeaderPart
@@ -921,7 +849,7 @@ namespace NotCounters.Services
 
             public bool MaxPpApproximate { get; }
 
-            public static ScoreSaberPart Found(ScoreSaberLeaderboard leaderboard, ScoreSaberCurves curves, double? maxPp, bool approximate) =>
+            public static ScoreSaberPart Found(ScoreSaberLeaderboard leaderboard, ScoreSaberCurves? curves, double? maxPp, bool approximate) =>
                 new ScoreSaberPart(LeaderboardFetchStatus.Success, leaderboard, curves, maxPp, approximate);
 
             public static ScoreSaberPart Failed(LeaderboardFetchStatus status) => new ScoreSaberPart(status, null, null, null, false);

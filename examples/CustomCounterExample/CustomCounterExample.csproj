@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <Authors>NotNic</Authors>
+    <BeatSaberManaged Condition="'$(BeatSaberManaged)' == ''">$(BeatSaberDir)\Beat Saber_Data\Managed\</BeatSaberManaged>
+    <NotCountersDll Condition="'$(NotCountersDll)' == ''">$(MSBuildThisFileDirectory)..\..\src\NotCounters\bin\Release\net472\NotCounters.dll</NotCountersDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="manifest.json" LogicalName="CustomCounterExample.manifest.json" />
+    <Reference Include="IPA.Loader">
+      <HintPath>$(BeatSaberManaged)IPA.Loader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="NotCounters">
+      <HintPath>$(NotCountersDll)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

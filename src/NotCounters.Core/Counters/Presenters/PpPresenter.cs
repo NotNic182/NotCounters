@@ -7,14 +7,10 @@ namespace NotCounters.Core.Counters.Presenters
 {
     internal sealed class PpPresenter : CounterPresenter
     {
-        private const string Unit = "pp";
-
-        private const string PracticeTitle = "PP (practice)";
-
         public PpPresenter()
             : base(new CounterTypeDescriptor(CounterTypeIds.Pp, "PP", CounterCategory.Leaderboard, "PP")
             {
-                Description = "Live BeatLeader and ScoreSaber pp for your current accuracy on ranked maps, each line with its leaderboard's logo.",
+                Description = "Show BeatLeader and ScoreSaber PP and AccSaber AP together. Pick any combination in Leaderboards.",
                 UsesDecimals = true,
                 DefaultDecimals = 2,
                 UsesRowLogos = true,
@@ -23,16 +19,23 @@ namespace NotCounters.Core.Counters.Presenters
                     OptionBuilder.Choice(
                         CounterOptionKeys.Leaderboards,
                         "Leaderboards",
-                        CounterChoices.PpBoth,
-                        "Which leaderboards to show, each on its own line with its logo.",
-                        OptionBuilder.Item(CounterChoices.PpBoth, "BeatLeader and ScoreSaber"),
+                        CounterChoices.PpAll,
+                        "Choose which rows to show. Each uses its own logo and unit.",
+                        OptionBuilder.Item(CounterChoices.PpAll, "All three"),
+                        OptionBuilder.Item(CounterChoices.PpBoth, "BeatLeader + ScoreSaber"),
+                        OptionBuilder.Item(CounterChoices.PpBeatLeaderAccSaber, "BeatLeader + AccSaber"),
+                        OptionBuilder.Item(CounterChoices.PpScoreSaberAccSaber, "ScoreSaber + AccSaber"),
                         OptionBuilder.Item(CounterChoices.PpBeatLeader, "BeatLeader only"),
-                        OptionBuilder.Item(CounterChoices.PpScoreSaber, "ScoreSaber only")),
-                    OptionBuilder.Bool(CounterOptionKeys.ShowMaxPp, "Show max pp", false, "Append the pp for 100 % accuracy: \"345.67 / 412.33pp\"."),
-                    OptionBuilder.Bool(CounterOptionKeys.ShowFcPp, "Show FC pp", false, "Add a line with the pp you would get at your current full-combo accuracy."),
-                    OptionBuilder.Bool(CounterOptionKeys.ShowStars, "Show stars", false, "Add a line with each leaderboard's star rating."),
-                    OptionBuilder.Bool(CounterOptionKeys.ShowComponents, "Show BeatLeader components", false, "Add a line under the BeatLeader pp with its accuracy, pass and tech parts."),
-                    OptionBuilder.ShowUnit(Unit),
+                        OptionBuilder.Item(CounterChoices.PpScoreSaber, "ScoreSaber only"),
+                        OptionBuilder.Item(CounterChoices.PpAccSaber, "AccSaber only")),
+                    OptionBuilder.Bool(CounterOptionKeys.ShowUnit, "Show unit", true, "Append pp to BeatLeader and ScoreSaber values and AP to AccSaber values."),
+                    OptionBuilder.Bool(CounterOptionKeys.ShowMaxPp, "Show max points", false, "Append each leaderboard's points at 100% accuracy."),
+                    OptionBuilder.Bool(CounterOptionKeys.ShowFcPp, "Show FC points", false, "Show points at your full-combo accuracy below each value."),
+                    OptionBuilder.Bool(CounterOptionKeys.ShowStars, "Show stars", false, "Show BeatLeader and ScoreSaber star ratings."),
+                    OptionBuilder.Bool(CounterOptionKeys.ShowComponents, "Show BeatLeader components", false, "Show BeatLeader accuracy, pass and tech points."),
+                    OptionBuilder.Bool(CounterOptionKeys.HideUnranked, "Hide unranked AP", true, "Hide only the AccSaber row when this difficulty has no ranked AccSaber leaderboard."),
+                    OptionBuilder.Bool(CounterOptionKeys.ShowCategory, "AccSaber category", false, "Show True Acc, Standard Acc or Tech Acc below AP."),
+                    OptionBuilder.Bool(CounterOptionKeys.ShowComplexity, "AccSaber complexity", false, "Show the AccSaber difficulty rating below AP."),
                 },
             })
         {
@@ -40,44 +43,46 @@ namespace NotCounters.Core.Counters.Presenters
 
         protected override CounterRender RenderCore(StatsSnapshot stats, CounterSettings settings)
         {
-            var title = stats.IsPractice ? PracticeTitle : null;
-            var beatLeader = stats.BeatLeader;
-            var scoreSaber = stats.ScoreSaber;
-
-            var choice = CounterOptions.GetChoice(settings, CounterOptionKeys.Leaderboards);
-            var showBeatLeader = choice != CounterChoices.PpScoreSaber;
-            var showScoreSaber = choice != CounterChoices.PpBeatLeader;
-            if (showBeatLeader && showScoreSaber)
+            var boards = LeaderboardSelection.For(settings);
+            var ap = stats.AccSaber;
+            bool showAp = boards.AccSaber && !(IsUnranked(ap.Status) && CounterOptions.GetBool(settings, CounterOptionKeys.HideUnranked));
+            bool showBl = boards.BeatLeader && !IsDisabled(stats.BeatLeader);
+            bool showSs = boards.ScoreSaber && !IsDisabled(stats.ScoreSaber);
+            // Keep the existing disabled status when every selected PP service is switched off.
+            if (!showBl && !showSs && !showAp)
             {
-                var beatLeaderDisabled = IsDisabled(beatLeader);
-                if (beatLeaderDisabled != IsDisabled(scoreSaber))
-                {
-                    showBeatLeader = !beatLeaderDisabled;
-                    showScoreSaber = beatLeaderDisabled;
-                }
+                showBl = boards.BeatLeader;
+                showSs = boards.ScoreSaber;
+                if (!showBl && !showSs) return CounterRender.Empty;
             }
 
-            var format = new LineFormat(
-                Decimals(settings),
-                CounterOptions.GetBool(settings, CounterOptionKeys.ShowUnit) ? Unit : string.Empty,
-                CounterOptions.GetBool(settings, CounterOptionKeys.ShowMaxPp),
-                CounterOptions.GetBool(settings, CounterOptionKeys.ShowFcPp),
-                CounterOptions.GetBool(settings, CounterOptionKeys.ShowStars));
+            var format = new LineFormat(settings, Decimals(settings));
+            var rows = new CounterRow[(showBl ? 1 : 0) + (showSs ? 1 : 0) + (showAp ? 1 : 0)];
+            int index = 0;
+            if (showBl)
+                rows[index++] = new CounterRow(CounterIcons.BeatLeader, Line(stats.BeatLeader, format, CounterOptions.GetBool(settings, CounterOptionKeys.ShowComponents)));
+            if (showSs)
+                rows[index++] = new CounterRow(CounterIcons.ScoreSaber, Line(stats.ScoreSaber, format, false));
+            if (showAp)
+                rows[index] = new CounterRow(CounterIcons.AccSaber, AccSaberLine(ap, format, settings));
 
-            var rows = new CounterRow[showBeatLeader && showScoreSaber ? 2 : 1];
-            var index = 0;
-            if (showBeatLeader)
-            {
-                var components = CounterOptions.GetBool(settings, CounterOptionKeys.ShowComponents);
-                rows[index++] = new CounterRow(CounterIcons.BeatLeader, Line(beatLeader, format, components));
-            }
-
-            if (showScoreSaber)
-            {
-                rows[index] = new CounterRow(CounterIcons.ScoreSaber, Line(scoreSaber, format, false));
-            }
-
+            string? title = !stats.IsPractice ? null : showAp ? (showBl || showSs ? "PP / AP (practice)" : "AP (practice)") : "PP (practice)";
             return CounterRender.FromRows(rows, title);
+        }
+
+        private static bool IsUnranked(PpStatus status) => status == PpStatus.Unranked || status == PpStatus.NotFound;
+
+        private static string AccSaberLine(AccSaberInfo info, in LineFormat format, CounterSettings settings)
+        {
+            if (IsUnranked(info.Status)) return "Unranked";
+            if (info.Status != PpStatus.Ranked) return StatusWord(info.Status) ?? NoData;
+
+            string text = Points(info.Ap, info.MaxAp, info.FcAp, format, "AP");
+            string category = CounterOptions.GetBool(settings, CounterOptionKeys.ShowCategory) ? info.Category : string.Empty;
+            if (category.Length > 0) text += "\n" + category;
+            if (CounterOptions.GetBool(settings, CounterOptionKeys.ShowComplexity))
+                text += (category.Length > 0 ? "  " : "\nComplexity ") + FixedOrNoData(info.Complexity, 2);
+            return text;
         }
 
         internal static string? StatusWord(PpStatus status)
@@ -113,30 +118,16 @@ namespace NotCounters.Core.Counters.Presenters
                 return word;
             }
 
-            var decimals = format.Decimals;
             var prefix = info.IsApproximate ? PpAvailability.ApproximatePrefix : string.Empty;
             var suffix = info.Status == PpStatus.Qualified
                 ? PpAvailability.QualifiedSuffix
                 : info.Status == PpStatus.InEvent ? PpAvailability.InEventSuffix : string.Empty;
 
-            var hasPp = HasNumber(info.Pp);
-            var text = hasPp ? prefix + NumberFormatting.Fixed(info.Pp!.Value, decimals) : NoData;
-            var hasNumber = hasPp;
-            if (format.ShowMaxPp)
-            {
-                text += " / " + FixedOrNoData(info.MaxPp, decimals);
-                hasNumber |= HasNumber(info.MaxPp);
-            }
-
-            text += (hasNumber ? format.Unit : string.Empty) + suffix;
-
-            if (format.ShowFcPp)
-            {
-                text += "\nFC " + (HasNumber(info.FcPp) ? prefix + NumberFormatting.Fixed(info.FcPp!.Value, decimals) + format.Unit : NoData);
-            }
+            var text = Points(info.Pp, info.MaxPp, info.FcPp, format, "pp", prefix, suffix);
 
             if (showComponents)
             {
+                var decimals = format.Decimals;
                 text += "\nAcc " + FixedOrNoData(info.AccPp, decimals)
                     + " | Pass " + FixedOrNoData(info.PassPp, decimals)
                     + " | Tech " + FixedOrNoData(info.TechPp, decimals);
@@ -150,29 +141,44 @@ namespace NotCounters.Core.Counters.Presenters
             return text;
         }
 
+        private static string Points(double? value, double? max, double? fc, in LineFormat format,
+            string unit, string prefix = "", string suffix = "")
+        {
+            if (!format.ShowUnit) unit = string.Empty;
+            var decimals = format.Decimals;
+            var hasNumber = HasNumber(value);
+            var text = hasNumber ? prefix + NumberFormatting.Fixed(value!.Value, decimals) : NoData;
+            if (format.ShowMax)
+            {
+                text += " / " + FixedOrNoData(max, decimals);
+                hasNumber |= HasNumber(max);
+            }
+
+            text += (hasNumber ? unit : string.Empty) + suffix;
+            if (format.ShowFc)
+                text += "\nFC " + (HasNumber(fc) ? prefix + NumberFormatting.Fixed(fc!.Value, decimals) + unit : NoData);
+            return text;
+        }
+
         private static bool IsDisabled(LeaderboardPpInfo? info) => info != null && info.Status == PpStatus.Disabled;
 
         private static bool HasNumber(double? value) => value.HasValue && NumberFormatting.IsFinite(value.Value);
 
         private readonly struct LineFormat
         {
-            public LineFormat(int decimals, string unit, bool showMaxPp, bool showFcPp, bool showStars)
+            public LineFormat(CounterSettings settings, int decimals)
             {
                 Decimals = decimals;
-                Unit = unit;
-                ShowMaxPp = showMaxPp;
-                ShowFcPp = showFcPp;
-                ShowStars = showStars;
+                ShowUnit = CounterOptions.GetBool(settings, CounterOptionKeys.ShowUnit);
+                ShowMax = CounterOptions.GetBool(settings, CounterOptionKeys.ShowMaxPp);
+                ShowFc = CounterOptions.GetBool(settings, CounterOptionKeys.ShowFcPp);
+                ShowStars = CounterOptions.GetBool(settings, CounterOptionKeys.ShowStars);
             }
 
             public int Decimals { get; }
-
-            public string Unit { get; }
-
-            public bool ShowMaxPp { get; }
-
-            public bool ShowFcPp { get; }
-
+            public bool ShowUnit { get; }
+            public bool ShowMax { get; }
+            public bool ShowFc { get; }
             public bool ShowStars { get; }
         }
     }

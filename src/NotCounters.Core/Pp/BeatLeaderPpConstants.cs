@@ -34,7 +34,7 @@ namespace NotCounters.Core.Pp
 
     public static class BeatLeaderPpConstants
     {
-        public const string SnapshotDate = "2026-11-05";
+        public const string SnapshotDate = "2026-12-19";
 
         public const double PpMultiplier = 1.0128;
 
@@ -181,6 +181,9 @@ namespace NotCounters.Core.Pp
                 ["SS"] = SlowerSongTimescale,
                 ["FS"] = FasterSongTimescale,
                 ["SF"] = SuperFastSongTimescale,
+                // BeatLeader supplies separate predictions for these ratings at the same speeds.
+                ["BFS"] = FasterSongTimescale,
+                ["BSF"] = SuperFastSongTimescale,
             });
 
         private static IReadOnlyList<CurvePoint> Points(params double[] xy)

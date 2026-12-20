@@ -51,6 +51,7 @@ namespace NotCounters.Gameplay
         private LeaderboardPpFeed? _leaderboardFeed;
 
         private IDisposable? _leaderboardSubscription;
+        private IDisposable? _accSaberSubscription;
 
         private readonly Dictionary<PbSource, RemotePersonalBestRequest> _remotePersonalBests = new Dictionary<PbSource, RemotePersonalBestRequest>(2);
 
@@ -224,6 +225,8 @@ namespace NotCounters.Gameplay
                 null);
             Safe.Invoke(LogName + ".AccuracyLines", () => StartAccuracyLines(key, mode, layout, summary.FullMapMaxMultipliedScore));
             Safe.Invoke(LogName + ".Leaderboards", () => RequestLeaderboards(level, modifiers, speedHasLeaderboardCode, mode, layout));
+            if (LeaderboardDemand.Needs(layout, accSaber: true))
+                Safe.Invoke(LogName + ".AccSaber", () => RequestAccSaber(level, modifiers, speedHasLeaderboardCode, mode));
             Safe.Invoke(LogName + ".RemotePersonalBest", () => RequestRemotePersonalBest(level, mode, layout));
 
             _log.Debug($"{LogName}: {key.levelId} {snapshot.Map.Characteristic} {snapshot.Map.DifficultyName}; " +
@@ -313,7 +316,7 @@ namespace NotCounters.Gameplay
 
             if (!feed.AnyEnabled) return;
 
-            if (layout != null && !LeaderboardDemand.Needs(layout))
+            if (layout != null && !LeaderboardDemand.Needs(layout, accSaber: false))
             {
                 _log.Debug($"{LogName}: no counter uses leaderboard data; nothing requested.");
                 return;
@@ -327,6 +330,32 @@ namespace NotCounters.Gameplay
             }
 
             _leaderboardSubscription = _leaderboardDataService.Request(level, HandleLeaderboardData);
+        }
+
+        private void RequestAccSaber(LevelIdentity? level, GameplayModifiers modifiers, bool knownSpeed, PlayMode mode)
+        {
+            if (level == null || mode.IsCampaign)
+            {
+                _ppTracker!.SetAccSaber(null, null, PpStatus.NotFound);
+                return;
+            }
+            if (!knownSpeed || ModifierMapper.HasModifierWithoutLeaderboardCode(modifiers))
+            {
+                _ppTracker!.SetAccSaber(null, null, PpStatus.Incompatible);
+                return;
+            }
+            if (_leaderboardDataService == null)
+            {
+                _ppTracker!.SetAccSaber(null, null, PpStatus.Error);
+                return;
+            }
+            _ppTracker!.SetAccSaber(null, null, PpStatus.Loading);
+            _accSaberSubscription = _leaderboardDataService.RequestAccSaber(level, result =>
+            {
+                if (_disposed) return;
+                _ppTracker.SetAccSaber(result.Difficulty, result.Curve, result.Status);
+                _dirty = true;
+            });
         }
 
         private void RequestRemotePersonalBest(LevelIdentity? level, PlayMode mode, HudLayout? layout)
@@ -411,6 +440,8 @@ namespace NotCounters.Gameplay
 
         private void DetachServiceCallbacks()
         {
+            _accSaberSubscription?.Dispose();
+            _accSaberSubscription = null;
             IDisposable? leaderboard = _leaderboardSubscription;
             _leaderboardSubscription = null;
             if (leaderboard != null) Safe.Invoke(LogName + ".DetachLeaderboard", leaderboard.Dispose);

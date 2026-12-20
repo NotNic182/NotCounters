@@ -132,6 +132,7 @@ namespace NotCounters.Hud
                 try
                 {
                     counter.Tick();
+                    slot.TickFailures = 0;
                 }
                 catch (Exception ex)
                 {

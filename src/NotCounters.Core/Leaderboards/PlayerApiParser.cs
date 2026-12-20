@@ -18,7 +18,7 @@ namespace NotCounters.Core.Leaderboards
         }
 
         public static bool TryParseBeatLeaderSearchPage(string? json, out PlayerSearchPage page, [NotNullWhen(false)] out string? error) =>
-            TryParseList(json, "data", "BeatLeader player search", out page, out error);
+            TryParseList(json, "BeatLeader player search", out page, out error);
 
         public static bool TryParseScoreSaberPlayer(string? json, [NotNullWhen(true)] out LeaderboardPlayer? player, [NotNullWhen(false)] out string? error) =>
             TryParseSingle(json, "ScoreSaber player", out player, out error);
@@ -31,7 +31,7 @@ namespace NotCounters.Core.Leaderboards
         }
 
         public static bool TryParseScoreSaberSearchPage(string? json, out PlayerSearchPage page, [NotNullWhen(false)] out string? error) =>
-            TryParseList(json, "players", "ScoreSaber player search", out page, out error);
+            TryParseList(json, "ScoreSaber player search", out page, out error, legacyArray: "players");
 
         private static bool TryParseSingle(string? json, string what, [NotNullWhen(true)] out LeaderboardPlayer? player, [NotNullWhen(false)] out string? error)
         {
@@ -53,16 +53,17 @@ namespace NotCounters.Core.Leaderboards
             return true;
         }
 
-        private static bool TryParseList(string? json, string arrayProperty, string what, out PlayerSearchPage page, [NotNullWhen(false)] out string? error)
+        private static bool TryParseList(string? json, string what, out PlayerSearchPage page, [NotNullWhen(false)] out string? error, string? legacyArray = null)
         {
             var list = new List<LeaderboardPlayer>();
             page = new PlayerSearchPage(list.AsReadOnly(), 0, null, null);
             if (!JsonRead.TryParse(json, out JToken? root, out error)) return false;
 
-            JToken? items = root is JArray ? root : JsonRead.Prop(root, arrayProperty);
+            JToken? items = root is JArray ? root : JsonRead.Prop(root, "data");
+            if (items == null && legacyArray != null) items = JsonRead.Prop(root, legacyArray);
             if (!(items is JArray array))
             {
-                error = what + " response has no " + arrayProperty + " array.";
+                error = what + " response has no data array.";
                 return false;
             }
 
@@ -77,7 +78,7 @@ namespace NotCounters.Core.Leaderboards
             page = new PlayerSearchPage(
                 list.AsReadOnly(),
                 array.Count,
-                NonNegative(JsonRead.Int(JsonRead.Prop(metadata, "total"))),
+                NonNegative(JsonRead.Int(JsonRead.Prop(metadata, "totalItems") ?? JsonRead.Prop(metadata, "total"))),
                 Positive(JsonRead.Int(JsonRead.Prop(metadata, "itemsPerPage"))));
             return true;
         }
@@ -93,7 +94,7 @@ namespace NotCounters.Core.Leaderboards
             if (id == null) return null;
 
             string name = Trimmed(JsonRead.String(JsonRead.Prop(token, "name"))) ?? id;
-            string? alias = Trimmed(JsonRead.String(JsonRead.Prop(token, "alias")));
+            string? alias = Trimmed(JsonRead.String(JsonRead.Prop(token, "alias") ?? JsonRead.Prop(token, "vanity")));
 
             int? rank = JsonRead.Int(JsonRead.Prop(token, "rank")) ?? JsonRead.Int(JsonRead.Prop(JsonRead.Prop(token, "stats"), "rank"));
             if (rank.HasValue && rank.Value <= 0) rank = null;

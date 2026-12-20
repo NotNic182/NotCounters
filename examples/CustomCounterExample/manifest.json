@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "CustomCounterExample",
+  "name": "Custom Counter Example",
+  "author": "NotNic",
+  "version": "1.0.0",
+  "description": "An example NotCounters plugin showing the gap to maximum AccSaber AP.",
+  "gameVersion": "1.44.1",
+  "dependsOn": {
+    "BSIPA": "^4.3.0",
+    "NotCounters": "^1.3.0"
+  }
+}

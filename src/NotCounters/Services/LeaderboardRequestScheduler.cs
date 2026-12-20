@@ -47,6 +47,7 @@ namespace NotCounters.Services
         {
             new ServiceQueue(LeaderboardService.BeatLeader),
             new ServiceQueue(LeaderboardService.ScoreSaber),
+            new ServiceQueue(LeaderboardService.AccSaber),
         };
 
         private bool _disposed;
@@ -119,7 +120,7 @@ namespace NotCounters.Services
         }
 
         private ServiceQueue QueueFor(LeaderboardService service) =>
-            service == LeaderboardService.BeatLeader ? _queues[0] : _queues[1];
+            _queues[(int)service];
 
         private static int FirstDueIndex(List<ScheduledRequest> waiting, double now)
         {

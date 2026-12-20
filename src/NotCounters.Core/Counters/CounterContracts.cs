@@ -37,6 +37,7 @@ namespace NotCounters.Core.Counters
         public const string NotesLeft = "notesLeft";
 
         public const string Pp = "pp";
+        public const string AccSaber = "accSaber"; // Legacy standalone counter, read during migration only.
         public const string CutAccuracy = "cutAccuracy";
         public const string TimingDeviation = "timingDeviation";
         public const string SwingSpeed = "swingSpeed";
@@ -168,6 +169,9 @@ namespace NotCounters.Core.Counters
 
         // fetch BeatLeader and ScoreSaber map data while one of these is on the HUD
         public bool UsesLeaderboardData { get; set; }
+
+        // AccSaber has its own map and AP curve requests.
+        public bool UsesAccSaberData { get; set; }
 
         public IReadOnlyList<CounterOptionDescriptor> Options { get; set; } = new CounterOptionDescriptor[0];
     }

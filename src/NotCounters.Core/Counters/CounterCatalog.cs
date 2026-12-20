@@ -37,6 +37,9 @@ namespace NotCounters.Core.Counters
         // replaced as a whole on every registration, so readers never see a half-built one
         private static volatile Index _index = new Index(new CustomCounterType[0]);
 
+        // Keep the existing presenter API for callers that only need built-ins.
+        public static IReadOnlyList<ICounterPresenter> All => Presenters;
+
         public static IReadOnlyList<CounterTypeDescriptor> Descriptors => _index.Descriptors;
 
         // built-in counters only; custom ones are made per placed counter, see GetCustom

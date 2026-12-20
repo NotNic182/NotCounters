@@ -10,7 +10,7 @@ namespace NotCounters.Core.Config
         public const string BeatLeaderPp = "beatLeaderPp";
         public const string ScoreSaberPp = "scoreSaberPp";
 
-        internal static bool IsLegacy(string? typeId) => typeId == BeatLeaderPp || typeId == ScoreSaberPp;
+        internal static bool IsLegacy(string? typeId) => typeId == BeatLeaderPp || typeId == ScoreSaberPp || typeId == CounterTypeIds.AccSaber;
     }
 
     internal static class LegacyPpCounters
@@ -54,6 +54,9 @@ namespace NotCounters.Core.Config
                         break;
                     case LegacyCounterTypeIds.ScoreSaberPp:
                         scoreSaber.Add(new Entry(counter, path));
+                        break;
+                    case CounterTypeIds.AccSaber:
+                        ConvertAccSaber(counter, path, warnings);
                         break;
                     case CounterTypeIds.Pp:
                         hasPpCounter = true;
@@ -102,6 +105,25 @@ namespace NotCounters.Core.Config
             {
                 ConvertAlone(scoreSaber[k], beatLeaderSide: false, "there is no BeatLeader pp counter to pair it with", onlyOne, ref slotFree, warnings);
             }
+        }
+
+        // Standalone AP elements from 1.2.2/1.2.3 keep their placement and style as an AP-only PP panel.
+        private static void ConvertAccSaber(CounterSettings counter, string path, List<string> warnings)
+        {
+            ConfigValidator.EnsureStyleAndOptions(counter, path, warnings);
+            counter.Type = CounterTypeIds.Pp;
+            var options = counter.Options;
+            options[CounterOptionKeys.Leaderboards] = new JValue(CounterChoices.PpAccSaber);
+            if (options.TryGetValue(CounterOptionKeys.ShowFcAp, out var fc))
+                options[CounterOptionKeys.ShowFcPp] = fc;
+            if (options.TryGetValue(CounterOptionKeys.ShowMaxAp, out var max))
+                options[CounterOptionKeys.ShowMaxPp] = max;
+            options.Remove(CounterOptionKeys.ShowFcAp);
+            options.Remove(CounterOptionKeys.ShowMaxAp);
+            // The old AP counter displayed both details by default.
+            if (!options.ContainsKey(CounterOptionKeys.ShowCategory)) options[CounterOptionKeys.ShowCategory] = new JValue(true);
+            if (!options.ContainsKey(CounterOptionKeys.ShowComplexity)) options[CounterOptionKeys.ShowComplexity] = new JValue(true);
+            warnings.Add($"{path}: converted AccSaber AP to an AccSaber-only PP panel.");
         }
 
         private static string? MergeBlocker(CounterSettings beatLeader, CounterSettings scoreSaber)

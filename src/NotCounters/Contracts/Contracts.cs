@@ -89,11 +89,15 @@ namespace NotCounters.Contracts
             BeatLeaderStatus != LeaderboardFetchStatus.Pending && ScoreSaberStatus != LeaderboardFetchStatus.Pending;
     }
 
+    public sealed record AccSaberResult(PpStatus Status, AccSaberDifficulty? Difficulty = null, AccSaberCurve? Curve = null);
+
     public interface ILeaderboardDataService
     {
         IDisposable Request(LevelIdentity level, Action<LeaderboardDataResult>? onUpdate);
 
         bool TryGetCached(LevelIdentity level, out LeaderboardDataResult result);
+
+        IDisposable RequestAccSaber(LevelIdentity level, Action<AccSaberResult>? onComplete);
     }
 
     public enum PlayerAccountStatus

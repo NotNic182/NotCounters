@@ -366,7 +366,7 @@ namespace NotCounters.UI
             };
             yield return new ToggleField(logos ? "Show logos" : "Show label", () => Style().ShowLabel, v => Style().ShowLabel = v)
             {
-                HoverHint = logos ? "The BeatLeader and ScoreSaber logos beside the lines. Off also hides the title." : null,
+                HoverHint = logos ? "Show the BeatLeader, ScoreSaber and AccSaber logos beside their values. Off also hides the title." : null,
             };
             yield return new TextField(
                 logos ? "Title" : "Label text",

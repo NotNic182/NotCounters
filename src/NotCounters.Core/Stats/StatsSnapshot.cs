@@ -122,6 +122,8 @@ namespace NotCounters.Core.Stats
 
         public LeaderboardPpInfo ScoreSaber { get; set; }
 
+        public AccSaberInfo AccSaber { get; } = new AccSaberInfo();
+
         public long Version { get; set; }
 
         public PersonalBestInfo? GetPersonalBest(PbSource source)
@@ -220,6 +222,16 @@ namespace NotCounters.Core.Stats
         Disabled,
         Incompatible,
         Failed,
+    }
+
+    public sealed class AccSaberInfo
+    {
+        public PpStatus Status { get; set; } = PpStatus.Loading;
+        public double? Ap { get; set; }
+        public double? FcAp { get; set; }
+        public double? MaxAp { get; set; }
+        public double? Complexity { get; set; }
+        public string Category { get; set; } = string.Empty;
     }
 
     public sealed class LeaderboardPpInfo

@@ -349,7 +349,7 @@ namespace NotCounters.Hud
             return _rows[index];
         }
 
-        private Image CreateLogo(string name, RectTransform parent)
+        private LeaderboardImage CreateLogo(string name, RectTransform parent)
         {
             var go = new GameObject(name, typeof(RectTransform)) { layer = HudMath.UiLayer };
             var rect = (RectTransform)go.transform;
@@ -357,7 +357,7 @@ namespace NotCounters.Hud
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
 
             // default UI material writes alpha and the bloom turns that into glow
-            var image = go.AddComponent<Image>();
+            var image = go.AddComponent<LeaderboardImage>();
             var material = _styles.ImageMaterial;
             if (material != null)
             {
@@ -778,6 +778,7 @@ namespace NotCounters.Hud
             var image = slot.Logo;
             if (image.sprite != logo.Sprite)
             {
+                image.ClipToHexagon = logo.ClipToHexagon;
                 image.sprite = logo.Sprite;
             }
 
@@ -949,14 +950,14 @@ namespace NotCounters.Hud
 
         private sealed class RowSlot
         {
-            public RowSlot(Image logo, CurvedTextMeshPro badge, CurvedTextMeshPro text)
+            public RowSlot(LeaderboardImage logo, CurvedTextMeshPro badge, CurvedTextMeshPro text)
             {
                 Logo = logo;
                 Badge = badge;
                 Text = text;
             }
 
-            public Image Logo { get; }
+            public LeaderboardImage Logo { get; }
 
             public CurvedTextMeshPro Badge { get; }
 

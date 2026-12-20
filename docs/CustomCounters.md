@@ -1,13 +1,17 @@
 # Custom counters
 
-Other mods can add their own counters to NotCounters (1.3.0 and up). A custom counter shows up in the **Add** list
-next to the built-in ones, tagged with the name of your dll, and from there it works the same: the player drags it
-around, styles the text, and it's saved in their profile. You only say what text to show.
+Starting with NotCounters 1.3.0, your mod can register counters from its own DLL. Players find them in
+**Add** alongside the built-in counters. NotCounters handles placement, styling, settings and profile saves.
+
+For a working plugin, see the [AccSaber AP gap example](../examples/CustomCounterExample/README.md).
+It requests AP data, adds a setting and displays a sample value in the editor. If your mod already
+provides the data, [inject your service](#using-your-own-data) and leave the leaderboard flags off.
 
 ## Setup
 
-Reference `NotCounters.dll` from the `Plugins` folder (don't copy it to your output), and add NotCounters to your
-`manifest.json`:
+Use the NotCounters 1.3.0 build for your Beat Saber version (1.44.1 or 1.40.8).
+Reference `NotCounters.dll` from the `Plugins` folder, keep Copy Local off, and add this dependency to
+`manifest.json`.
 
 ```json
 "dependsOn": { "NotCounters": "^1.3.0" }
@@ -44,7 +48,7 @@ public sealed class NotesPerSecondCounter : CustomCounter
 }
 ```
 
-Register it once when your plugin starts (`[Init]`, `[OnStart]` or `[OnEnable]`):
+Register it once when your plugin starts in `[Init]`, `[OnStart]` or `[OnEnable]`.
 
 ```csharp
 CustomCounters.Register<NotesPerSecondCounter>(NotesPerSecondCounter.Type);
@@ -89,10 +93,23 @@ public sealed class HeartRateCounter : CustomCounter
 | `IsPreview` | True in the live editor. Nothing is really being played there, so show a sample value if your data would be empty. |
 | `Settings` | This counter's settings. Read options with `GetBool`, `GetInt`, `GetFloat`, `GetString`, `GetChoice` and `GetColor`; `Decimals` is the player's decimals setting. |
 
-`stats` is everything NotCounters tracks itself: score, accuracy, combo, cuts and misses per hand, energy, song
-time, map info, personal bests and pp. In the editor it's a simulated play. The BeatLeader and ScoreSaber fields
-(`stats.BeatLeader.Stars`, `stats.ScoreSaber.Pp` and so on) are only filled while some counter needs them; set
-`UsesLeaderboardData = true` on your descriptor if yours does.
+`stats` contains the current score, accuracy, combo, cuts and misses per hand, energy, song time, map info,
+personal bests and leaderboard values. The editor simulates a play. Treat `stats` and `Settings` as read-only
+on the main thread. Copy any values you need for background work and call `RequestRender()` when it finishes.
+
+### Leaderboard data
+
+Set these flags on your descriptor so your counter works even with the built-in PP counter removed.
+
+- `UsesLeaderboardData = true` requests BeatLeader and ScoreSaber data, including `stats.BeatLeader.Pp`
+  and `stats.ScoreSaber.Pp`. ScoreSaber follows the player's PPv3 setting.
+- `UsesAccSaberData = true` requests AccSaber data, including `stats.AccSaber.Ap`, `FcAp`, `MaxAp` and `Complexity`.
+- Set both flags to use all three. Both default to false. Check each board's `Status` and handle missing
+  values while data loads or when a difficulty is unranked.
+
+For rows with built-in logos, set `UsesRowLogos = true` and return `CounterRender.FromRows` with a
+`CounterRow` for each value. The available icons are `CounterIcons.BeatLeader`, `CounterIcons.ScoreSaber`
+and `CounterIcons.AccSaber`.
 
 ## What you can show
 
@@ -112,22 +129,24 @@ Position, size, font, colors, outline, label placement and alignment are the pla
 
 ## Options
 
-Options go on the descriptor and get their controls in the editor's Settings tab automatically:
-`CounterOptionDescriptor.Bool`, `Int`, `Float`, `Text`, `Color` and `Choice`.
+Set `Options` on your descriptor to generate controls in the editor's Settings tab.
+The color example uses `ColorValue` from `NotCounters.Core.Config`.
 
 ```csharp
-CounterOptionDescriptor.Bool("countMisses", "Count misses", false, "Also count the notes you missed.")
-CounterOptionDescriptor.Int("window", "Window", 10, 1, 60)              // default, min, max
-CounterOptionDescriptor.Float("smoothing", "Smoothing", 0.5, 0.0, 1.0, 0.05)   // and the step
-CounterOptionDescriptor.Text("suffix", "Suffix", "bpm")
-CounterOptionDescriptor.Color("highColor", "High color", new ColorValue(1f, 0.35f, 0.35f))
-CounterOptionDescriptor.Choice("unit", "Unit", "bpm", "What the number means.",
-    CounterOptionDescriptor.Item("bpm", "Beats per minute"),
-    CounterOptionDescriptor.Item("percent", "Percent of max"))
+descriptor.Options = new[]
+{
+    CounterOptionDescriptor.Bool("countMisses", "Count misses", false, "Also count the notes you missed."),
+    CounterOptionDescriptor.Int("window", "Window", 10, 1, 60), // default, min, max
+    CounterOptionDescriptor.Float("smoothing", "Smoothing", 0.5, 0.0, 1.0, 0.05), // and the step
+    CounterOptionDescriptor.Text("suffix", "Suffix", "bpm"),
+    CounterOptionDescriptor.Color("highColor", "High color", new ColorValue(1f, 0.35f, 0.35f)),
+    CounterOptionDescriptor.Choice("unit", "Unit", "bpm", "What the number means.",
+        CounterOptionDescriptor.Item("bpm", "Beats per minute"),
+        CounterOptionDescriptor.Item("percent", "Percent of max"))
+};
 ```
 
-`Int` and `Float` are sliders. The text after the default is the hover hint; every kind but `Choice` can leave it
-out.
+`Int` and `Float` are sliders. Pass `null` for the hover hint in `Choice` to omit it.
 
 Set `UsesDecimals = true` to get the Decimals slider.
 
@@ -135,7 +154,7 @@ Set `UsesDecimals = true` to get the Decimals slider.
 
 - `Register` throws on a bad descriptor or an id another mod already took, so you see it right away in the log.
 - If your counter can't be created (a missing binding, say) or throws in `Initialize`, it's off for that level.
-  Same when `Render` or `Tick` throws three times. The exception is logged and the counter shows a red `ERR` (the
+  The same happens when `Render` or `Tick` throws three times in a row. The exception is logged and the counter shows a red `ERR` (the
   player can turn that off).
 - If your mod is removed, its counters stay in the player's config, listed as "mod missing", and come back when the
   mod does.
@@ -161,6 +180,10 @@ if (PluginManager.GetPluginFromId("NotCounters") != null)
 
 ## Coming from Counters+
 
+Keep the code that collects your data. Add a `CustomCounter` class that reads it, then register the class
+at startup. If your existing plugin requires Counters+, put the NotCounters integration in a separate
+build or adapter. NotCounters and Counters+ cannot load together.
+
 | Counters+ | NotCounters |
 | --- | --- |
 | `CountersPlus.CustomCounter` in the manifest | `CustomCounters.Register<T>(descriptor)` |
@@ -170,5 +193,5 @@ if (PluginManager.GetPluginFromId("NotCounters") != null)
 
 ## Limits
 
-- Text only for now. A counter can't bring its own GameObjects or images.
+- Counters support text and the built-in leaderboard logos. They can't bring their own GameObjects or images.
 - Standard and campaign levels (no multiplayer), like NotCounters itself.

@@ -29,6 +29,8 @@ namespace NotCounters.Core.Config
 
         public bool EnableScoreSaber { get; set; } = true;
 
+        public bool ScoreSaberPpv3 { get; set; } = true;
+
         public string BeatLeaderApiBaseUrl { get; set; } = "https://api.beatleader.com";
 
         public string ScoreSaberApiBaseUrl { get; set; } = "https://scoresaber.com";

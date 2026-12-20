@@ -9,17 +9,23 @@ namespace NotCounters.Core.Counters
     {
         private static readonly IReadOnlyList<PbSource> NoSources = new PbSource[0];
 
-        public static bool UsesLeaderboardData(CounterSettings? counter)
+        public static bool UsesLeaderboardData(CounterSettings? counter) => NeedsData(counter, null);
+
+        private static bool NeedsData(CounterSettings? counter, bool? accSaber)
         {
             if (counter == null || !counter.Enabled) return false;
             switch (counter.Type)
             {
                 case CounterTypeIds.Pp:
-                    return true;
+                    if (!accSaber.HasValue) return true;
+                    var boards = LeaderboardSelection.For(counter);
+                    return accSaber.Value ? boards.AccSaber : boards.BeatLeader || boards.ScoreSaber;
                 case CounterTypeIds.MapInfo:
+                    if (accSaber == true) return false;
                     return CounterOptions.GetBool(counter, CounterOptionKeys.ShowBeatLeaderStars)
                            || CounterOptions.GetBool(counter, CounterOptionKeys.ShowScoreSaberStars);
                 case CounterTypeIds.PersonalBest:
+                    if (accSaber == true) return false;
                     foreach (PbSource source in PersonalBestSources(counter))
                     {
                         if (source != PbSource.Local) return true;
@@ -27,29 +33,35 @@ namespace NotCounters.Core.Counters
 
                     return false;
                 default:
-                    return CounterCatalog.GetDescriptor(counter.Type)?.UsesLeaderboardData == true;
+                    var descriptor = CounterCatalog.GetDescriptor(counter.Type);
+                    return (accSaber != true && descriptor?.UsesLeaderboardData == true)
+                        || (accSaber != false && descriptor?.UsesAccSaberData == true);
             }
         }
 
-        public static bool Needs(HudLayout? layout)
+        public static bool Needs(HudLayout? layout) => Needs(layout, null);
+
+        public static bool Needs(HudLayout? layout, bool? accSaber)
         {
             if (layout?.Counters == null) return false;
             foreach (CounterSettings counter in layout.Counters)
             {
-                if (UsesLeaderboardData(counter)) return true;
+                if (NeedsData(counter, accSaber)) return true;
             }
 
             return false;
         }
 
-        public static bool Needs(HudProfile? profile)
+        public static bool Needs(HudProfile? profile) => Needs(profile, null);
+
+        public static bool Needs(HudProfile? profile, bool? accSaber)
         {
             if (profile == null) return false;
-            if (Needs(profile.Layout)) return true;
+            if (Needs(profile.Layout, accSaber)) return true;
             if (profile.EnvironmentOverrides == null) return false;
             foreach (KeyValuePair<string, HudLayout> environment in profile.EnvironmentOverrides)
             {
-                if (Needs(environment.Value)) return true;
+                if (Needs(environment.Value, accSaber)) return true;
             }
 
             return false;

@@ -59,6 +59,7 @@ namespace NotCounters.Core.Leaderboards
 
         private readonly BeatLeaderApi? _beatLeader;
         private readonly ScoreSaberApi? _scoreSaber;
+        private readonly bool _searchOnProfileMiss;
 
         private readonly List<LeaderboardPlayer> _searchResults = new List<LeaderboardPlayer>();
 
@@ -68,18 +69,19 @@ namespace NotCounters.Core.Leaderboards
 
         private int _searchEntriesRead;
 
-        private PlayerLookup(LeaderboardService service, string? baseUrl, bool isOverride, string query)
+        private PlayerLookup(LeaderboardService service, string? baseUrl, bool isOverride, string query, bool usePpv3, bool fromLink = false)
         {
             Service = service;
             IsOverride = isOverride;
             Query = query;
+            _searchOnProfileMiss = isOverride && !fromLink;
             if (service == LeaderboardService.BeatLeader)
             {
                 _beatLeader = new BeatLeaderApi(baseUrl);
             }
             else
             {
-                _scoreSaber = new ScoreSaberApi(baseUrl);
+                _scoreSaber = new ScoreSaberApi(baseUrl, usePpv3);
             }
         }
 
@@ -102,9 +104,9 @@ namespace NotCounters.Core.Leaderboards
 
         public bool IsComplete => Result != null;
 
-        public static PlayerLookup ForPlatformUser(LeaderboardService service, string? baseUrl, ulong platformUserId)
+        public static PlayerLookup ForPlatformUser(LeaderboardService service, string? baseUrl, ulong platformUserId, bool usePpv3 = true)
         {
-            var lookup = new PlayerLookup(service, baseUrl, false, platformUserId.ToString(CultureInfo.InvariantCulture));
+            var lookup = new PlayerLookup(service, baseUrl, false, platformUserId.ToString(CultureInfo.InvariantCulture), usePpv3);
             if (platformUserId == 0)
             {
                 lookup.Finish(PlayerLookupOutcome.NotFound, error: "The game's platform user id is not known.");
@@ -117,19 +119,32 @@ namespace NotCounters.Core.Leaderboards
             return lookup;
         }
 
-        public static PlayerLookup ForOverride(LeaderboardService service, string? baseUrl, PlayerOverride? input)
+        public static PlayerLookup ForOverride(LeaderboardService service, string? baseUrl, PlayerOverride? input, bool usePpv3 = true)
         {
             if (input == null || input.Kind != PlayerOverrideKind.Query)
             {
-                var invalid = new PlayerLookup(service, baseUrl, true, string.Empty);
+                var invalid = new PlayerLookup(service, baseUrl, true, string.Empty, usePpv3);
                 invalid.Finish(PlayerLookupOutcome.NotFound, error: "The override is not an id, alias, name or supported profile link.");
                 return invalid;
             }
 
-            var lookup = new PlayerLookup(service, baseUrl, true, input.Query);
+            var lookup = new PlayerLookup(service, baseUrl, true, input.Query, usePpv3, input.FromLink);
             if (service == LeaderboardService.ScoreSaber && !input.IsNumeric)
             {
-                lookup.GoToSearch();
+                // A unique /u/ slug can belong to someone other than the player with this display name.
+                string slug = input.Query.ToLowerInvariant();
+                if (IsVanitySlug(slug))
+                {
+                    lookup.GoToProfile(slug);
+                }
+                else if (input.FromLink)
+                {
+                    lookup.Finish(PlayerLookupOutcome.NotFound, error: "Invalid ScoreSaber profile link.");
+                }
+                else
+                {
+                    lookup.GoToSearch();
+                }
             }
             else
             {
@@ -137,6 +152,20 @@ namespace NotCounters.Core.Leaderboards
             }
 
             return lookup;
+        }
+
+        // ScoreSaber vanity URLs use 3–32 ASCII letters, digits or interior hyphens, with at least one letter.
+        private static bool IsVanitySlug(string slug)
+        {
+            if (slug.Length < 3 || slug.Length > 32 || slug[0] == '-' || slug[slug.Length - 1] == '-') return false;
+            bool hasLetter = false;
+            foreach (char c in slug)
+            {
+                if (c >= 'a' && c <= 'z') hasLetter = true;
+                else if (c != '-' && (c < '0' || c > '9')) return false;
+            }
+
+            return hasLetter;
         }
 
         public void Advance(PlayerLookupResponse response, string? body)
@@ -178,24 +207,25 @@ namespace NotCounters.Core.Leaderboards
 
                     return;
                 case PlayerLookupResponse.NotFound:
-                    if (IsOverride)
+                    if (_searchOnProfileMiss)
                     {
                         GoToSearch();
                     }
                     else
                     {
-                        Finish(PlayerLookupOutcome.NotFound, error: "No account is linked to the platform user id.");
+                        Finish(PlayerLookupOutcome.NotFound, error: "No account was found for this profile.");
                     }
 
                     return;
                 case PlayerLookupResponse.Rejected:
-                    if (IsOverride)
+                    if (_searchOnProfileMiss)
                     {
                         GoToSearch();
                     }
                     else
                     {
-                        Finish(PlayerLookupOutcome.Error, error: "The leaderboard refused the platform user id request.");
+                        Finish(IsOverride ? PlayerLookupOutcome.NotFound : PlayerLookupOutcome.Error,
+                            error: "The leaderboard refused the profile request.");
                     }
 
                     return;
@@ -275,10 +305,11 @@ namespace NotCounters.Core.Leaderboards
             return full && (!page.Total.HasValue || _searchEntriesRead < page.Total.Value);
         }
 
-        private void GoToProfile()
+        private void GoToProfile(string? vanitySlug = null)
         {
             _step = Step.Profile;
-            NextUrl = _beatLeader != null ? _beatLeader.PlayerUrl(Query) : _scoreSaber!.PlayerBasicUrl(Query);
+            NextUrl = _beatLeader != null ? _beatLeader.PlayerUrl(Query)
+                : vanitySlug != null ? _scoreSaber!.PlayerVanityUrl(vanitySlug) : _scoreSaber!.PlayerBasicUrl(Query);
             if (NextUrl == null) Finish(PlayerLookupOutcome.NotFound, error: "The value cannot be sent as a player id.");
         }
 

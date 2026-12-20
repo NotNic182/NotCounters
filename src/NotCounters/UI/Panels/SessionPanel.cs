@@ -609,6 +609,10 @@ namespace NotCounters.UI.Panels
             {
                 HoverHint = "Fetches ScoreSaber pp, stars and personal bests.",
             };
+            yield return new ToggleField("Use ScoreSaber PPv3", () => Global.ScoreSaberPpv3, v => Global.ScoreSaberPpv3 = v)
+            {
+                HoverHint = "Use the PPv3 realm for pp, stars and personal bests. Turn off to use the Default realm.",
+            };
             yield return new DynamicTextField(() => AccountLine(_accounts?.ScoreSaber));
             yield return new TextField(ScoreSaberOverrideLabel, () => Global.ScoreSaberPlayerId, v => Global.ScoreSaberPlayerId = NormalizeOverride(v), OverridePlaceholder)
             {

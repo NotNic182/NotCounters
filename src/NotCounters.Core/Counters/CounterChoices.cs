@@ -80,7 +80,15 @@ namespace NotCounters.Core.Counters
 
         public const string TimePercent = "percent";
 
+        public const string PpAll = "all";
+
         public const string PpBoth = "both";
+
+        public const string PpAccSaber = "accSaber";
+
+        public const string PpBeatLeaderAccSaber = "beatLeaderAccSaber";
+
+        public const string PpScoreSaberAccSaber = "scoreSaberAccSaber";
 
         public const string PpBeatLeader = "beatLeader";
 

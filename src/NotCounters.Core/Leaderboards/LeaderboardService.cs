@@ -4,5 +4,6 @@ namespace NotCounters.Core.Leaderboards
     {
         BeatLeader,
         ScoreSaber,
+        AccSaber,
     }
 }

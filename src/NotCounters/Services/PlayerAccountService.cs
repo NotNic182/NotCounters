@@ -217,8 +217,8 @@ namespace NotCounters.Services
 
             board.CacheKey = cacheKey;
             board.Lookup = isOverride
-                ? PlayerLookup.ForOverride(board.Service, inputs.BaseUrl, inputs.Override)
-                : PlayerLookup.ForPlatformUser(board.Service, inputs.BaseUrl, platformUserId);
+                ? PlayerLookup.ForOverride(board.Service, inputs.BaseUrl, inputs.Override, inputs.UsePpv3)
+                : PlayerLookup.ForPlatformUser(board.Service, inputs.BaseUrl, platformUserId, inputs.UsePpv3);
             if (!isErrorRetry || board.Account.Status != PlayerAccountStatus.Error)
             {
                 Set(board, new PlayerAccount(PlayerAccountStatus.Detecting, isOverride: isOverride, message: PlayerAccountTexts.Detecting));
@@ -335,6 +335,7 @@ namespace NotCounters.Services
         {
             GlobalSettings global = _config.Config?.Global ?? new GlobalSettings();
             return string.Join("\n", global.Enabled ? "1" : "0", global.EnableBeatLeader ? "1" : "0", global.EnableScoreSaber ? "1" : "0",
+                global.ScoreSaberPpv3 ? "1" : "0",
                 global.BeatLeaderApiBaseUrl ?? string.Empty, global.ScoreSaberApiBaseUrl ?? string.Empty,
                 global.BeatLeaderPlayerId ?? string.Empty, global.ScoreSaberPlayerId ?? string.Empty);
         }
@@ -344,9 +345,10 @@ namespace NotCounters.Services
             GlobalSettings global = _config.Config?.Global ?? new GlobalSettings();
             bool beatLeader = service == LeaderboardService.BeatLeader;
             bool enabled = beatLeader ? global.EnableBeatLeader : global.EnableScoreSaber;
+            bool usePpv3 = !beatLeader && global.ScoreSaberPpv3;
             string baseUrl = beatLeader
                 ? new BeatLeaderApi(global.BeatLeaderApiBaseUrl).BaseUrl
-                : new ScoreSaberApi(global.ScoreSaberApiBaseUrl).BaseUrl;
+                : new ScoreSaberApi(global.ScoreSaberApiBaseUrl, usePpv3).BaseUrl;
             PlayerOverride input = PlayerOverride.Parse(beatLeader ? global.BeatLeaderPlayerId : global.ScoreSaberPlayerId);
 
             string key;
@@ -363,7 +365,7 @@ namespace NotCounters.Services
                 switch (input.Kind)
                 {
                     case PlayerOverrideKind.Query:
-                        key = "override|" + baseUrl + "|" + input.Query;
+                        key = (input.FromLink ? "link|" : "override|") + baseUrl + "|" + input.Query;
                         break;
                     case PlayerOverrideKind.Automatic:
                         key = "auto|" + baseUrl;
@@ -374,7 +376,8 @@ namespace NotCounters.Services
                 }
             }
 
-            return new BoardInputs(global.Enabled, enabled, baseUrl, input, key);
+            string prefix = beatLeader ? "bl|" : usePpv3 ? "ss-ppv3|" : "ss-default|";
+            return new BoardInputs(global.Enabled, enabled, baseUrl, input, usePpv3, prefix + key);
         }
 
         private static PlayerLookupResponse ToLookupResponse(LeaderboardResponse response)
@@ -451,12 +454,13 @@ namespace NotCounters.Services
 
         private sealed class BoardInputs
         {
-            public BoardInputs(bool modEnabled, bool enabled, string baseUrl, PlayerOverride input, string key)
+            public BoardInputs(bool modEnabled, bool enabled, string baseUrl, PlayerOverride input, bool usePpv3, string key)
             {
                 ModEnabled = modEnabled;
                 Enabled = enabled;
                 BaseUrl = baseUrl;
                 Override = input;
+                UsePpv3 = usePpv3;
                 Key = key;
             }
 
@@ -467,6 +471,8 @@ namespace NotCounters.Services
             public string BaseUrl { get; }
 
             public PlayerOverride Override { get; }
+
+            public bool UsePpv3 { get; }
 
             public string Key { get; }
         }

@@ -37,6 +37,7 @@ namespace NotCounters.Core.Counters
         public const string NotesLeft = "notesLeft";
 
         public const string Pp = "pp";
+        public const string AccSaber = "accSaber"; // Legacy standalone counter, read during migration only.
         public const string CutAccuracy = "cutAccuracy";
         public const string TimingDeviation = "timingDeviation";
         public const string SwingSpeed = "swingSpeed";

@@ -73,8 +73,9 @@ namespace NotCounters.UI
         public static CounterSettings AddCounter(HudLayout layout, string typeId)
         {
             layout.Counters ??= new List<CounterSettings>();
-            var counter = DefaultConfigFactory.CreateCounter(typeId, FindFreePosition(layout, RowsTall(typeId)), Vec3.Zero);
+            var counter = DefaultConfigFactory.CreateCounter(typeId, Vec3.Zero, Vec3.Zero);
             CounterOptions.ApplyDefaults(counter);
+            counter.Position = FindFreePosition(layout, RowsTall(counter));
             layout.Counters.Add(counter);
             return counter;
         }
@@ -84,7 +85,7 @@ namespace NotCounters.UI
             layout.Counters ??= new List<CounterSettings>();
             var copy = Core.Config.ConfigSerializer.DeepClone(source);
             copy.Id = Guid.NewGuid().ToString("N");
-            var offsetY = -RowsTall(source.Type) * NewCounterSpacing;
+            var offsetY = -RowsTall(source) * NewCounterSpacing;
             copy.Position = new Vec3(source.Position.X, (float)Math.Round(source.Position.Y + offsetY, 3), source.Position.Z);
             if (!string.IsNullOrEmpty(copy.Name))
             {
@@ -190,7 +191,8 @@ namespace NotCounters.UI
             profile.EnvironmentOverrides.Clear();
         }
 
-        private static int RowsTall(string? typeId) => string.Equals(typeId, CounterTypeIds.Pp, StringComparison.Ordinal) ? 2 : 1;
+        private static int RowsTall(CounterSettings counter) =>
+            counter.Type == CounterTypeIds.Pp ? LeaderboardSelection.For(counter).Count : 1;
 
         private static Vec3 FindFreePosition(HudLayout layout, int rows)
         {
@@ -233,7 +235,7 @@ namespace NotCounters.UI
                     continue;
                 }
 
-                var reach = ((rows + RowsTall(counter.Type)) * NewCounterSpacing / 2f) - FitToleranceMetres;
+                var reach = ((rows + RowsTall(counter)) * NewCounterSpacing / 2f) - FitToleranceMetres;
                 if (Math.Abs(d.Y) < reach)
                 {
                     return true;

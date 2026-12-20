@@ -246,7 +246,7 @@ namespace NotCounters.UI.Panels
             }
 
             var id = choice.Id;
-            if (choice.Kind == EditableElementKind.Vanilla)
+            if (choice.IsVanilla)
             {
                 if (!VanillaElementPresence.IsRemoved(_session.GetEditableLayout(), id))
                 {
@@ -772,33 +772,16 @@ namespace NotCounters.UI.Panels
             _addRows.Clear();
             _addCells.Clear();
 
-            foreach (var id in VanillaElementPresence.RemovedIds(_session.GetEditableLayout()))
+            foreach (var choice in AddChoice.ForLayout(_session.GetEditableLayout()))
             {
-                var descriptor = VanillaElementCatalog.Get(id);
-                if (descriptor == null)
+                var subtext = choice.Category switch
                 {
-                    continue;
-                }
-
-                _addRows.Add(new AddChoice(
-                    EditableElementKind.Vanilla,
-                    id,
-                    descriptor.DisplayName,
-                    "Brings the vanilla " + descriptor.DisplayName + " back where it was, with its settings."));
-                _addCells.Add(new CustomListTableData.CustomCellInfo(descriptor.DisplayName, RemovedVanillaSubtext));
-            }
-
-            var ordered = CounterCatalog.All
-                .Select((presenter, order) => (Descriptor: presenter.Descriptor, Order: order))
-                .Where(entry => entry.Descriptor != null)
-                .OrderBy(entry => (int)entry.Descriptor.Category)
-                .ThenBy(entry => entry.Order);
-            foreach (var entry in ordered)
-            {
-                var descriptor = entry.Descriptor;
-                var subtext = "Counter - " + CategoryName(descriptor.Category);
-                _addRows.Add(new AddChoice(EditableElementKind.Counter, descriptor.TypeId, descriptor.DisplayName, descriptor.Description));
-                _addCells.Add(new CustomListTableData.CustomCellInfo(descriptor.DisplayName, subtext));
+                    null => RemovedVanillaSubtext,
+                    CounterCategory.Leaderboard when choice.Id == CounterTypeIds.Pp => "BeatLeader + ScoreSaber + AccSaber",
+                    _ => "Counter - " + CategoryName(choice.Category.Value),
+                };
+                _addRows.Add(choice);
+                _addCells.Add(new CustomListTableData.CustomCellInfo(choice.DisplayName, subtext));
             }
 
             _addList.Data = _addCells;
@@ -921,25 +904,6 @@ namespace NotCounters.UI.Panels
 
             public bool Is(EditableElementKind kind, string id) =>
                 Kind == kind && string.Equals(Id, id, StringComparison.Ordinal);
-        }
-
-        private sealed class AddChoice
-        {
-            public AddChoice(EditableElementKind kind, string id, string displayName, string description)
-            {
-                Kind = kind;
-                Id = id;
-                DisplayName = displayName;
-                Description = description;
-            }
-
-            public EditableElementKind Kind { get; }
-
-            public string Id { get; }
-
-            public string DisplayName { get; }
-
-            public string Description { get; }
         }
     }
 }

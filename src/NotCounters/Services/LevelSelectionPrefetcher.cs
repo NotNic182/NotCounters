@@ -76,7 +76,11 @@ namespace NotCounters.Services
 
         private void Prefetch(LevelIdentity level)
         {
-            Safe.Invoke("Prefetch.Request", () => _leaderboards.Request(level, null));
+            var profile = _config?.ActiveProfile;
+            if (LeaderboardDemand.Needs(profile, accSaber: false))
+                Safe.Invoke("Prefetch.Request", () => _leaderboards.Request(level, null));
+            if (LeaderboardDemand.Needs(profile, accSaber: true))
+                Safe.Invoke("Prefetch.AccSaber", () => _leaderboards.RequestAccSaber(level, null));
         }
 
         private void OnDifficultyChanged(StandardLevelDetailViewController controller) =>

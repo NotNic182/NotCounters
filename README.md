@@ -1,6 +1,6 @@
 # NotCounters
 
-HUD mod for Beat Saber 1.40.8 and [1.44.1](https://github.com/NotNic182/NotCounters/releases/tag/BS-1.44.1-v1.2.4). You can move, resize and restyle the vanilla HUD and add your own counters (accuracy,
+HUD mod for Beat Saber 1.40.8 and [1.44.1](https://github.com/NotNic182/NotCounters/releases/tag/BS-1.44.1-v1.3.0). You can move, resize and restyle the vanilla HUD and add your own counters (accuracy,
 misses, PB, notes left, BeatLeader PP, ScoreSaber PPv3, AccSaber AP and more). Everything is set up in a live editor that runs in
 the actual game environment, so you see exactly what it looks like in play.
 
@@ -13,7 +13,7 @@ the actual game environment, so you see exactly what it looks like in play.
 
 ## Install
 
-[Download for Beat Saber 1.40.8](https://github.com/NotNic182/NotCounters/releases/tag/BS-1.40.8-v1.2.4) · [Download for 1.44.1](https://github.com/NotNic182/NotCounters/releases/tag/BS-1.44.1-v1.2.4)
+[Download for Beat Saber 1.40.8](https://github.com/NotNic182/NotCounters/releases/tag/BS-1.40.8-v1.3.0) · [Download for 1.44.1](https://github.com/NotNic182/NotCounters/releases/tag/BS-1.44.1-v1.3.0)
 
 Needs BSIPA, BSML and SiraUtil.
 
@@ -36,7 +36,7 @@ Settings are saved in `UserData/NotCounters/`.
 
 Starting with NotCounters 1.3.0, other mods can add counters to the **Add** list. Each one shows the name of the mod it comes from.
 
-Making a mod? Start with the [custom counters guide](docs/CustomCounters.md) or build the [AccSaber AP gap example](examples/CustomCounterExample/README.md).
+Making a mod? [Download the developer kit for both game versions](https://github.com/NotNic182/NotCounters/releases/download/BS-1.44.1-v1.3.0/NotCounters-1.3.0-devkit.zip). It includes the [custom counters guide](docs/CustomCounters.md) and a working [AccSaber AP gap example](examples/CustomCounterExample/README.md).
 
 ## Leaderboard counters
 
